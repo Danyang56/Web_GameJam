@@ -19,14 +19,6 @@ const { t } = useI18n()
     </div> -->
 
     <div class="relative max-w-4xl mx-auto px-6">
-      <!-- Quote -->
-      <div class="text-center mb-16 reveal-blur">
-        <blockquote class="heading-serif text-xl md:text-2xl text-text-tertiary leading-relaxed">
-          {{ t('about.quote') }}
-        </blockquote>
-        <p class="text-sm text-text-muted mt-3">{{ t('about.quoteAuthor') }}</p>
-      </div>
-
       <!-- Upstream philosophy -->
       <div class="reveal reveal-delay-1">
         <h2 class="text-4xl md:text-5xl text-center mb-10">
@@ -35,10 +27,6 @@ const { t } = useI18n()
 
         <div class="grid md:grid-cols-[1fr_auto] gap-10 items-start">
         <div class="space-y-6 text-text-secondary text-base leading-relaxed">
-          <p>
-            <!-- TODO: Replace with your parent event URL -->
-            {{ t('about.partOf') }} <a href="#" target="_blank" class="text-text-primary font-semibold hover:text-accent-blue transition-colors">{{ t('about.partOfEvent') }}</a>{{ t('about.partOfSuffix') }}
-          </p>
           <p class="text-text-primary font-medium text-lg">
             {{ t('about.p1') }}
           </p>
@@ -73,9 +61,6 @@ const { t } = useI18n()
         </div>
       </div>
 
-      <p class="text-center text-text-tertiary heading-serif text-lg mt-16 reveal reveal-delay-3" style="font-style: italic;">
-        {{ t('about.closing') }}
-      </p>
     </div>
   </section>
 </template>

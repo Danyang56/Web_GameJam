@@ -14,7 +14,7 @@ BEGIN
   clean_gh := TRIM(REPLACE(REPLACE(COALESCE(raw->>'github_id',''), 'https://github.com/', ''), '@', ''));
   IF clean_gh LIKE '%.%' OR clean_gh = '' THEN clean_gh := NULL; END IF;
 
-  INSERT INTO public.profiles (id, email, name, role, bio, avatar, github_id, discord, twitter, telegram, linkedin, website, preferred_model)
+  INSERT INTO public.profiles (id, email, name, role, bio, avatar, github_id, discord, twitter, telegram, linkedin, website, preferred_model, looking_for_team)
   VALUES (
     NEW.id,
     NEW.email,
@@ -28,7 +28,8 @@ BEGIN
     NULLIF(raw->>'telegram',''),
     NULLIF(raw->>'linkedin',''),
     NULLIF(raw->>'website',''),
-    NULLIF(raw->>'preferred_model','')
+    NULLIF(raw->>'preferred_model',''),
+    COALESCE(raw->>'looking_for_team' = 'true', false)
   )
   ON CONFLICT (id) DO UPDATE SET
     email = COALESCE(NULLIF(public.profiles.email,''), EXCLUDED.email),

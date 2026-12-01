@@ -5,16 +5,11 @@ import { useI18n } from '../../composables/useI18n'
 
 const { t } = useI18n()
 
-// TODO: Replace these dates with your event's start/end times
-const { days, hours, minutes, seconds, isLive, isOver } = useCountdown('2026-06-15T09:00:00+02:00', '2026-06-16T20:00:00+02:00')
+const eventStart = import.meta.env.VITE_EVENT_START
+const eventEnd = import.meta.env.VITE_EVENT_END
+const { days, hours, minutes, seconds, isLive, isOver } = useCountdown(eventStart ?? '', eventEnd)
 
 // Typewriter cycling through lines sequentially
-const lines = [
-  'Hackathon',
-  'For Architects of the Future',
-  'For Builders Who Ship',
-  'For Minds That Question',
-]
 const typedLine = ref('')
 const showCursor = ref(true)
 let lineIdx = 0
@@ -25,6 +20,7 @@ onMounted(() => {
   let isDeleting = false
 
   const typeLoop = () => {
+    const lines: string[] = t('hero.lines')
     const current = lines[lineIdx]
     if (!isDeleting) {
       typedLine.value = current.slice(0, ++i)
@@ -120,9 +116,7 @@ onMounted(() => {
 
       <!-- Main title -->
       <div class="mb-4">
-        <!-- TODO: Replace with your event name -->
-        <div class="shimmer-text text-6xl md:text-8xl lg:text-[10rem] pb-2" style="font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 400; line-height: 1.1;">[EVENT]</div>
-        <div class="text-text-primary/80 text-[0.65rem] md:text-sm lg:text-base font-light uppercase" style="letter-spacing: 0.45em;"><span class="glitch-hover">Hackathon</span></div>
+        <h1 class="shimmer-text text-5xl md:text-7xl lg:text-9xl pb-2" style="font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 400; line-height: 1.1;">{{ t('hero.name') }}</h1>
         <div class="heading-serif text-2xl md:text-4xl lg:text-5xl text-text-primary mt-3">{{ typedLine }}<span v-if="showCursor" class="animate-pulse">|</span></div>
 
         <!-- CTA -->
@@ -138,17 +132,6 @@ onMounted(() => {
         </a>
       </div>
 
-      <!-- Sponsor line — TODO: Replace with your sponsors -->
-      <div class="mb-4">
-        <p class="text-xs md:text-sm text-text-primary/80 font-light tracking-wide">
-          Powered by our <span class="glitch-hover">sponsors</span>
-        </p>
-        <div class="flex items-center justify-center gap-6 md:gap-12 mt-4 max-w-sm md:max-w-none mx-auto bg-white/10 backdrop-blur-sm rounded-xl px-6 py-4 inline-flex">
-          <!-- TODO: Add your sponsor logos here -->
-          <span class="text-text-primary/40 text-sm">[ Sponsor logos go here ]</span>
-        </div>
-      </div>
-
       <!-- Divider line -->
       <div class="flex items-center justify-center gap-6 my-6">
         <div class="h-px flex-1 max-w-24 bg-text-primary/30"></div>
@@ -157,16 +140,16 @@ onMounted(() => {
       </div>
 
       <!-- LIVE indicator -->
-      <div v-if="isLive" class="flex justify-center items-center gap-3 mb-12">
+      <div v-if="eventStart && isLive" class="flex justify-center items-center gap-3 mb-12">
         <span class="relative flex h-3 w-3">
           <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
           <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
         </span>
-        <span class="text-lg font-bold text-red-600 uppercase tracking-widest">LIVE NOW</span>
+        <span class="text-lg font-bold text-red-600 uppercase tracking-widest">{{ t('hero.live') }}</span>
       </div>
 
       <!-- Countdown with glass cards -->
-      <div v-else-if="!isOver" class="flex justify-center gap-2 md:gap-4 mb-6">
+      <div v-else-if="eventStart && !isOver" class="flex justify-center gap-2 md:gap-4 mb-6">
         <div
           v-for="unit in timeUnits"
           :key="unit.key"
@@ -182,8 +165,8 @@ onMounted(() => {
       </div>
 
       <!-- Event ended -->
-      <div v-else class="mb-6">
-        <span class="text-lg text-text-primary/60 uppercase tracking-widest font-semibold">Event Concluded</span>
+      <div v-else-if="eventStart && isOver" class="mb-6">
+        <span class="text-lg text-text-primary/60 uppercase tracking-widest font-semibold">{{ t('hero.ended') }}</span>
       </div>
 
 

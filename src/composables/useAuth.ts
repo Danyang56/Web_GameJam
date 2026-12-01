@@ -155,34 +155,12 @@ export function provideAuth() {
       return false
     }
 
-    // 有 session 说明 autoconfirm 开启，直接创建 profile
+    // Supabase 的触发器负责保存报名资料。
     if (authData.session) {
       await supabase.auth.setSession(authData.session)
-      await upsertProfile(authData.user.id, data)
       await fetchMe()
     }
-    // 没 session 说明需要邮件确认，资料已存入 user_metadata，确认后在 SIGNED_IN 事件里创建 profile
     return true
-  }
-
-  async function upsertProfile(userId: string, data: Partial<RegisterData> & { email?: string }) {
-    return supabase.from('profiles').upsert({
-      id: userId,
-      email: data.email,
-      name: data.name,
-      github_id: data.githubId,
-      role: data.role,
-      avatar: data.avatar,
-      themes: data.themes,
-      preferred_model: data.preferredModel,
-      bio: data.bio,
-      discord: data.discord,
-      twitter: data.twitter,
-      telegram: data.telegram,
-      linkedin: data.linkedin,
-      website: data.website,
-      looking_for_team: data.lookingForTeam,
-    })
   }
 
   async function login(email: string, password: string): Promise<boolean> {
@@ -241,7 +219,6 @@ export function provideAuth() {
       website: data.website,
       looking_for_team: data.lookingForTeam,
       confirmed_attendance: data.confirmedAttendance,
-      team_id: data.teamId,
     }).eq('id', user.value.id)
     if (updateError) { error.value = updateError.message; return false }
     await fetchMe()
@@ -249,7 +226,7 @@ export function provideAuth() {
   }
 
   let authDebounce: ReturnType<typeof setTimeout> | null = null
-  supabase.auth.onAuthStateChange((event, session) => {
+  supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') {
       user.value = null
       isLoggedIn.value = false
@@ -263,34 +240,7 @@ export function provideAuth() {
       // 防抖：多次快速触发只处理最后一次
       if (authDebounce) clearTimeout(authDebounce)
       authDebounce = setTimeout(async () => {
-        try {
-          if (session?.user) {
-            const { data: existing } = await supabase.from('profiles').select('id').eq('id', session.user.id).single()
-            if (!existing) {
-              const meta = session.user.user_metadata || {}
-              await upsertProfile(session.user.id, {
-                email: session.user.email,
-                name: meta.name,
-                githubId: meta.github_id,
-                role: meta.role,
-                avatar: meta.avatar,
-                themes: meta.themes,
-                preferredModel: meta.preferred_model,
-                bio: meta.bio,
-                discord: meta.discord,
-                twitter: meta.twitter,
-                telegram: meta.telegram,
-                linkedin: meta.linkedin,
-                website: meta.website,
-                lookingForTeam: meta.looking_for_team,
-              })
-            }
-          }
-          fetchMe()
-        } catch (e) {
-          console.warn('Auth state change handler error:', e)
-          fetchMe()
-        }
+        void fetchMe()
       }, 100)
     }
   })

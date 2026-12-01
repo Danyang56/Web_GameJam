@@ -18,41 +18,39 @@ const isEn = computed(() => locale.value === 'en')
       </router-link>
 
       <template v-if="isEn">
-        <!-- TODO: Replace with your event's vision content -->
-        <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">[EVENT_NAME] — Vision</h1>
-        <p class="text-text-tertiary mb-12">[PARENT_EVENT] | [EVENT_DATES] | [VENUE], [CITY]</p>
+        <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">About 2026 Game Jam</h1>
+        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向游戏开发社 QQ 群成员' }}</p>
 
         <hr class="border-border mb-12" />
 
         <h2 class="heading-serif text-2xl text-text-primary mb-6">About This Event</h2>
-        <p>Describe your hackathon's vision and mission here. What problems are you trying to solve? What community are you building? What makes your event unique?</p>
+        <p>2026 Game Jam brings students together to make playable games in a limited time.</p>
 
         <hr class="border-border my-12" />
 
-        <h2 class="heading-serif text-2xl text-text-primary mb-6">Why This Hackathon</h2>
-        <p>Explain the motivation behind your hackathon. What opportunity exists? Why now? Why should builders care?</p>
+        <h2 class="heading-serif text-2xl text-text-primary mb-6">Why a Game Jam?</h2>
+        <p>A small project is a chance to try a new role, learn from teammates and get feedback on your work.</p>
 
         <hr class="border-border my-12" />
 
         <h2 class="heading-serif text-2xl text-text-primary mb-6">What We Explore</h2>
-        <p>Describe the themes and areas of exploration for your hackathon.</p>
+        <p>Try a new mechanic, an unusual visual style or a different way to tell a story.</p>
 
         <hr class="border-border my-12" />
-        <p class="text-center italic text-text-tertiary heading-serif text-lg">Your closing statement here.</p>
+        <p class="text-center italic text-text-tertiary heading-serif text-lg">Bring an idea and find people to build it with.</p>
       </template>
 
       <template v-else>
-        <!-- TODO: Replace with your event's vision content (Chinese) -->
-        <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">[EVENT_NAME] — 愿景</h1>
-        <p class="text-text-tertiary mb-12">[PARENT_EVENT] | [EVENT_DATES] | [VENUE], [CITY]</p>
+        <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">关于2026 Game Jam</h1>
+        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向游戏开发社 QQ 群成员' }}</p>
 
         <hr class="border-border mb-12" />
 
         <h2 class="heading-serif text-2xl text-text-primary mb-6">关于此活动</h2>
-        <p>在这里描述你的黑客松的愿景和使命。</p>
+        <p>我们希望让对游戏感兴趣的同学有机会一起动手，从一个小点子开始，做出可以试玩的作品。你可以尝试新的分工，在合作和试玩中获得反馈。</p>
 
         <hr class="border-border my-12" />
-        <p class="text-center italic text-text-tertiary heading-serif text-lg">结尾寄语。</p>
+        <p class="text-center italic text-text-tertiary heading-serif text-lg">带上你的点子，来认识一起做游戏的同学。</p>
       </template>
 
     </div>

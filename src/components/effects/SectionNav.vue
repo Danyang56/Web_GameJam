@@ -8,11 +8,8 @@ const route = useRoute()
 
 const sections = computed(() => [
   { id: 'about', label: t('nav.about') },
-  { id: 'themes', label: t('nav.themes') },
-  { id: 'awards', label: t('nav.awards') },
   { id: 'teams', label: t('nav.teams') },
   { id: 'schedule', label: t('nav.schedule') },
-  { id: 'judging', label: t('nav.judging') },
   { id: 'faq', label: t('nav.faq') },
 ])
 

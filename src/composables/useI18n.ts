@@ -18,7 +18,7 @@ function getNestedValue(obj: any, path: string): any {
 }
 
 export function provideI18n() {
-  const locale = ref<Locale>('en')
+  const locale = ref<Locale>('zh')
 
   function t(key: string): any {
     return getNestedValue(messages[locale.value], key)
@@ -26,6 +26,7 @@ export function provideI18n() {
 
   function toggleLocale() {
     locale.value = locale.value === 'en' ? 'zh' : 'en'
+    document.documentElement.lang = locale.value === 'zh' ? 'zh-CN' : 'en'
   }
 
   provide(I18N_KEY, { locale, t, toggleLocale })

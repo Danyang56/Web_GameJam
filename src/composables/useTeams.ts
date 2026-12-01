@@ -12,6 +12,8 @@ export interface Team {
   model: string
   projectIdea: string
   locked: boolean
+  contact: string
+  memberCount: number
   maxSize: number
   likes: number
   members: User[]
@@ -66,7 +68,9 @@ function teamRowToTeam(row: Record<string, any>, allUsers: User[]): Team {
     model: row.model ?? '',
     projectIdea: row.project_idea ?? '',
     locked: row.locked ?? false,
-    maxSize: row.max_size ?? 3,
+    contact: row.contact_email ?? '',
+    memberCount: Number(row.member_count ?? members.length),
+    maxSize: Number.POSITIVE_INFINITY,
     likes: row.likes ?? 0,
     members,
     pendingJoins: row.pending_joins ?? [],
@@ -78,11 +82,6 @@ function teamRowToTeam(row: Record<string, any>, allUsers: User[]): Team {
 export function useTeams() {
   const totalMembers = computed(() => users.value.filter(u => u.teamId).length)
   const totalRegistered = computed(() => users.value.length)
-  const maxParticipants = ref(100)
-  const spotsLeft = computed(() => maxParticipants.value - totalMembers.value)
-  const isFull = computed(() => spotsLeft.value <= 0)
-  const progress = computed(() => (totalMembers.value / maxParticipants.value) * 100)
-
   const modelStats = computed(() => {
     const stats: Record<string, number> = { MiniMax: 0, Kimi: 0, GLM: 0 }
     teams.value.forEach((t) => {
@@ -93,8 +92,8 @@ export function useTeams() {
 
   async function fetchTeams() {
     const [{ data: profileRows }, { data: teamRows }] = await Promise.all([
-      supabase.from('profiles').select('*'),
-      supabase.from('teams').select('*'),
+      supabase.from('game_jam_participant_directory').select('*'),
+      supabase.from('game_jam_team_directory').select('*').order('created_at'),
     ])
     const allUsers = (profileRows ?? []).map(profileRowToUser)
     users.value = allUsers
@@ -102,188 +101,52 @@ export function useTeams() {
     lastUpdated.value = new Date()
   }
 
-  async function createTeam(payload: {
-    name: string
-    avatar: string
-    githubRepo: string
-    themes: string[]
-    model: string
-    projectIdea: string
-    locked: boolean
-    maxSize: number
-  }) {
-    loading.value = true
-    error.value = ''
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { error.value = 'Not logged in'; loading.value = false; return false }
-    try {
-      const { data: team, error: insertError } = await supabase.from('teams').insert({
-        name: payload.name,
-        leader_id: session.user.id,
-        avatar: payload.avatar,
-        github_repo: payload.githubRepo,
-        themes: payload.themes,
-        model: payload.model,
-        project_idea: payload.projectIdea,
-        locked: payload.locked,
-        max_size: payload.maxSize,
-      }).select().single()
-      if (insertError) { error.value = insertError.message; return false }
-      // 把自己加入团队
-      await supabase.from('profiles').update({ team_id: team.id }).eq('id', session.user.id)
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
-  }
-
-  async function editTeam(teamId: string, payload: Record<string, any>) {
+  async function runTeamAction(name: string, args: Record<string, string | null>) {
     loading.value = true
     error.value = ''
     try {
-      const update: Record<string, any> = {}
-      if (payload.name !== undefined) update.name = payload.name
-      if (payload.avatar !== undefined) update.avatar = payload.avatar
-      if (payload.githubRepo !== undefined) update.github_repo = payload.githubRepo
-      if (payload.themes !== undefined) update.themes = payload.themes
-      if (payload.model !== undefined) update.model = payload.model
-      if (payload.projectIdea !== undefined) update.project_idea = payload.projectIdea
-      if (payload.locked !== undefined) update.locked = payload.locked
-      if (payload.maxSize !== undefined) update.max_size = payload.maxSize
-
-      const { error: updateError } = await supabase.from('teams').update(update).eq('id', teamId)
-      if (updateError) { error.value = updateError.message; return false }
+      const { error: requestError } = await supabase.rpc(name, args)
+      if (requestError) {
+        error.value = requestError.message
+        return false
+      }
       await fetchTeams()
       return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
+    } catch {
+      error.value = '网络连接失败，请重试'
+      return false
+    } finally {
+      loading.value = false
+    }
   }
 
-  async function cancelJoin(teamId: string) {
-    loading.value = true
-    error.value = ''
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { error.value = 'Not logged in'; loading.value = false; return false }
-    try {
-      const team = teams.value.find(t => t.id === teamId)
-      if (!team) { error.value = 'Team not found'; return false }
-      const pendingJoins = (team.pendingJoins ?? []).filter(id => id !== session.user.id)
-      const { data: updated, error: updateError } = await supabase.from('teams').update({ pending_joins: pendingJoins }).eq('id', teamId).select('id')
-      if (updateError) { error.value = updateError.message; console.error('[cancelJoin] error:', updateError); return false }
-      if (!updated || updated.length === 0) { error.value = 'Permission denied (RLS)'; console.error('[cancelJoin] 0 rows updated — RLS blocked?', { teamId, userId: session.user.id }); return false }
-      await fetchTeams()
-      return true
-    } catch (e) { error.value = 'Network error'; console.error('[cancelJoin] exception:', e); return false }
-    finally { loading.value = false }
+  type TeamForm = { name: string; contact: string; projectIdea: string }
+
+  function editTeam(teamId: string | null, form: TeamForm) {
+    return runTeamAction('save_game_jam_team', {
+      p_team_id: teamId,
+      p_name: form.name.trim(),
+      p_contact: form.contact.trim(),
+      p_project_idea: form.projectIdea.trim(),
+    })
   }
 
-  async function deleteTeam(teamId: string) {
-    loading.value = true
-    error.value = ''
-    try {
-      const { error: deleteError } = await supabase.from('teams').delete().eq('id', teamId)
-      if (deleteError) { error.value = deleteError.message; return false }
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
+  function createTeam(form: TeamForm) {
+    return editTeam(null, form)
   }
 
-  async function joinTeam(teamId: string) {
-    loading.value = true
-    error.value = ''
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { error.value = 'Not logged in'; loading.value = false; return false }
-    try {
-      const team = teams.value.find(t => t.id === teamId)
-      if (!team) { error.value = 'Team not found'; return false }
-      if (team.members.length >= team.maxSize) { error.value = 'Team is full'; return false }
-      if (team.locked) { error.value = 'Team is locked'; return false }
-      const pendingJoins = [...(team.pendingJoins ?? []), session.user.id]
-      const { data: updated, error: updateError } = await supabase.from('teams').update({ pending_joins: pendingJoins }).eq('id', teamId).select('id')
-      if (updateError) { error.value = updateError.message; console.error('[joinTeam] error:', updateError); return false }
-      if (!updated || updated.length === 0) { error.value = 'Permission denied (RLS)'; console.error('[joinTeam] 0 rows updated — RLS blocked?', { teamId, userId: session.user.id }); return false }
-      const { error: mailErr } = await supabase.functions.invoke('send_team_email', {
-        body: { kind: 'join_request', team_id: teamId, user_id: session.user.id },
-      })
-      if (mailErr) console.warn('[joinTeam] email failed:', mailErr)
-      await fetchTeams()
-      return true
-    } catch (e) { error.value = 'Network error'; console.error('[joinTeam] exception:', e); return false }
-    finally { loading.value = false }
+  function updateJoinRequest(teamId: string, action: string, userId: string | null = null) {
+    return runTeamAction('update_game_jam_join_request', {
+      p_team_id: teamId, p_action: action, p_user_id: userId,
+    })
   }
 
-  async function leaveTeam(teamId: string) {
-    loading.value = true
-    error.value = ''
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { error.value = 'Not logged in'; loading.value = false; return false }
-    try {
-      const { error: fnError } = await supabase.rpc('leave_team', { p_team_id: teamId })
-      if (fnError) { error.value = fnError.message; return false }
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
-  }
-
-  async function approveJoin(teamId: string, userId: string) {
-    loading.value = true
-    error.value = ''
-    try {
-      const team = teams.value.find(t => t.id === teamId)
-      if (!team) { error.value = 'Team not found'; return false }
-      if (team.members.length >= team.maxSize) { error.value = 'Team is full'; return false }
-      // 用 security definer 函数绕过 RLS（可跨用户写 profiles.team_id）
-      const { error: fnError } = await supabase.rpc('approve_team_member', {
-        p_team_id: teamId,
-        p_user_id: userId,
-      })
-      if (fnError) { error.value = fnError.message; return false }
-      const { error: mailErr } = await supabase.functions.invoke('send_team_email', {
-        body: { kind: 'join_approved', team_id: teamId, user_id: userId },
-      })
-      if (mailErr) console.warn('[approveJoin] email failed:', mailErr)
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
-  }
-
-  async function rejectJoin(teamId: string, userId: string) {
-    loading.value = true
-    error.value = ''
-    try {
-      const team = teams.value.find(t => t.id === teamId)
-      if (!team) { error.value = 'Team not found'; return false }
-      const pendingJoins = (team.pendingJoins ?? []).filter(id => id !== userId)
-      const { data: updated, error: updateError } = await supabase.from('teams').update({ pending_joins: pendingJoins }).eq('id', teamId).select('id')
-      if (updateError) { error.value = updateError.message; return false }
-      if (!updated || updated.length === 0) { error.value = 'Permission denied (RLS)'; return false }
-      const { error: mailErr } = await supabase.functions.invoke('send_team_email', {
-        body: { kind: 'join_rejected', team_id: teamId, user_id: userId },
-      })
-      if (mailErr) console.warn('[rejectJoin] email failed:', mailErr)
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
-  }
-
-  async function kickMember(teamId: string, userId: string) {
-    loading.value = true
-    error.value = ''
-    try {
-      const { error: fnError } = await supabase.rpc('kick_team_member', {
-        p_team_id: teamId,
-        p_user_id: userId,
-      })
-      if (fnError) { error.value = fnError.message; return false }
-      await fetchTeams()
-      return true
-    } catch { error.value = 'Network error'; return false }
-    finally { loading.value = false }
-  }
+  const joinTeam = (teamId: string) => updateJoinRequest(teamId, 'request')
+  const cancelJoin = (teamId: string) => updateJoinRequest(teamId, 'cancel')
+  const approveJoin = (teamId: string, userId: string) => updateJoinRequest(teamId, 'approve', userId)
+  const rejectJoin = (teamId: string, userId: string) => updateJoinRequest(teamId, 'reject', userId)
+  const kickMember = (teamId: string, userId: string) => updateJoinRequest(teamId, 'kick', userId)
+  const leaveTeam = (teamId: string) => runTeamAction('leave_team', { p_team_id: teamId })
 
   async function inviteToTeam(teamId: string, userId: string, message: string = '') {
     loading.value = true
@@ -370,9 +233,9 @@ export function useTeams() {
   })
 
   return {
-    teams, users, totalMembers, totalRegistered, maxParticipants, spotsLeft, isFull, progress,
+    teams, users, totalMembers, totalRegistered,
     modelStats, loading, error, lastUpdated, myInvitations, sentInvitations,
-    fetchTeams, createTeam, editTeam, deleteTeam, joinTeam, cancelJoin, leaveTeam, likeTeam, approveJoin, rejectJoin, kickMember,
+    fetchTeams, createTeam, editTeam, joinTeam, cancelJoin, leaveTeam, likeTeam, approveJoin, rejectJoin, kickMember,
     inviteToTeam, respondToInvite, cancelInvite, fetchInvitations,
   }
 }
