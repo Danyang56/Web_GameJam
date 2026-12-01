@@ -10,7 +10,7 @@ export default {
     applyNow: 'Register and Find a Team',
   },
   hero: {
-    eyebrow: 'Organized by the Game Development Club',
+    eyebrow: 'Organized by 暨南大学计算机计科协会',
     name: '2026 Game Jam',
     tagline: 'Make a playable game in a limited time',
     lines: ['Make a playable game in a limited time', 'Find teammates to make games with', 'Turn an idea into a playable prototype'],
@@ -200,7 +200,7 @@ export default {
       { q: 'Can I join if I have never made a game?', a: 'First-time game makers are welcome. You can start with one small mechanic or find teammates with complementary skills.' },
       { q: 'Can I register before I have a team?', a: 'Yes. Mark yourself as looking for a team when you register. You can create a team or request to join one later.' },
       { q: 'How can I tell if a team has room?', a: 'The team card shows the current headcount and capacity. After you apply, wait for the team leader to confirm.' },
-      { q: 'When is the event?', a: 'The Game Development Club will announce the date, venue and schedule.' },
+      { q: 'When is the event?', a: '暨南大学计算机计科协会 will announce the date, venue and schedule.' },
     ],
   },
   cta: {
@@ -209,7 +209,7 @@ export default {
     location: 'Registration and team formation end December 13 at 20:00 · UTC+8',
   },
   footer: {
-    copyright: '2026 Game Jam · Game Development Club',
+    copyright: '2026 Game Jam · 暨南大学计算机计科协会',
     mainSite: 'Main Site',
     register: 'Register',
   },

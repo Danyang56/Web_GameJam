@@ -4,7 +4,7 @@
       <router-link to="/" class="text-accent underline">返回首页</router-link>
       <div>
         <h1 class="heading-serif text-4xl md:text-5xl mb-2">2026 Game Jam 参赛规则</h1>
-        <p class="text-text-secondary">面向游戏开发社 QQ 群成员。活动时间均为北京时间（UTC+8）。</p>
+        <p class="text-text-secondary">面向暨南大学计算机计科协会 QQ 群成员。活动时间均为北京时间（UTC+8）。</p>
       </div>
       <section class="space-y-3">
         <h2 class="heading-serif text-2xl">报名与自由组队</h2>

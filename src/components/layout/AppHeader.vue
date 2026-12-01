@@ -484,7 +484,7 @@ async function saveProfile() {
             </label>
 
             <p v-if="!registrationOpen" class="text-sm text-text-secondary text-center">{{ registrationStatus }}</p>
-            <p v-else class="text-sm text-text-secondary">本活动面向游戏开发社 QQ 群成员。请记住密码，本站暂不提供邮件找回。</p>
+            <p v-else class="text-sm text-text-secondary">本活动面向暨南大学计算机计科协会 QQ 群成员。请记住密码，本站暂不提供邮件找回。</p>
             <button type="submit" :disabled="authLoading || !registrationOpen" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold disabled:opacity-50">
               {{ authLoading ? '正在注册…' : '注册报名' }}
             </button>
