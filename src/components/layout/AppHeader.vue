@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
@@ -66,6 +67,7 @@ async function handleCancelJoin(teamId: string) {
 
 const scrolled = ref(false)
 const mobileOpen = ref(false)
+const router = useRouter()
 
 const navItems = computed(() => [
   { label: t('nav.about'), href: '#about' },
@@ -81,7 +83,11 @@ function onScroll() {
 function scrollTo(href: string) {
   mobileOpen.value = false
   const el = document.querySelector(href)
-  el?.scrollIntoView({ behavior: 'smooth' })
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth' })
+  } else {
+    void router.push({ path: '/', hash: href })
+  }
 }
 
 function handleOpenProfileEvent() { openProfileModal() }
@@ -294,6 +300,13 @@ async function saveProfile() {
         >
           {{ locale === 'zh' ? '活动介绍' : 'Vision' }}
         </router-link>
+        <router-link
+          to="/rules"
+          class="text-[11px] xl:text-xs text-text-primary/80 hover:text-accent transition-colors whitespace-nowrap"
+          active-class="text-accent"
+        >
+          {{ t('nav.rules') }}
+        </router-link>
 
         <!-- Theme toggle -->
         <button
@@ -340,7 +353,7 @@ async function saveProfile() {
         </template>
         <a
           v-if="!isLoggedIn || !user?.teamId"
-          href="#teams"
+          href="/#teams"
           class="px-4 py-1.5 bg-btn-bg text-btn-text text-[11px] font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors whitespace-nowrap"
         >
           {{ t('nav.applyNow') }}
@@ -348,7 +361,12 @@ async function saveProfile() {
       </nav>
 
       <!-- Mobile Toggle -->
-      <button @click="mobileOpen = !mobileOpen" class="lg:hidden text-text-secondary">
+      <button
+        @click="mobileOpen = !mobileOpen"
+        :aria-expanded="mobileOpen"
+        :aria-label="locale === 'zh' ? '网站导航' : 'Site navigation'"
+        class="lg:hidden text-text-secondary"
+      >
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path v-if="!mobileOpen" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
           <path v-else stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -381,6 +399,14 @@ async function saveProfile() {
         >
           {{ locale === 'zh' ? '活动介绍' : 'Vision' }}
         </router-link>
+        <router-link
+          to="/rules"
+          @click="mobileOpen = false"
+          class="block py-3 text-text-tertiary hover:text-accent transition-colors"
+          active-class="text-accent"
+        >
+          {{ t('nav.rules') }}
+        </router-link>
 
         <!-- Mobile user area -->
         <template v-if="isLoggedIn && user">
@@ -395,7 +421,7 @@ async function saveProfile() {
             {{ locale === 'zh' ? '退出登录' : 'Logout' }}
           </button>
         </template>
-        <a href="#teams" class="mt-4 block text-center px-5 py-3 bg-btn-bg text-btn-text text-xs font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors">
+        <a href="/#teams" class="mt-4 block text-center px-5 py-3 bg-btn-bg text-btn-text text-xs font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors">
           {{ t('nav.applyNow') }}
         </a>
       </div>

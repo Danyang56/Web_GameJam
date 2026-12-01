@@ -7,6 +7,7 @@ export default {
     judging: 'Judging',
     teams: 'Teams',
     faq: 'FAQ',
+    rules: 'Event Rules',
     applyNow: 'Register and Find a Team',
   },
   hero: {

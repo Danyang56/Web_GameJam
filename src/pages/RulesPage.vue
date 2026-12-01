@@ -1,27 +1,70 @@
+<script setup lang="ts">
+import { rulesSections, rulesTitle } from '../content/gameJamRules'
+</script>
+
 <template>
-  <article class="py-24 bg-bg-primary min-h-screen">
-    <div class="max-w-3xl mx-auto px-6 space-y-10">
-      <router-link to="/" class="text-accent underline">返回首页</router-link>
-      <div>
-        <h1 class="heading-serif text-4xl md:text-5xl mb-2">2026 Game Jam 参赛规则</h1>
-        <p class="text-text-secondary">面向暨南大学计算机极客协会 QQ 群成员。活动时间均为北京时间（UTC+8）。</p>
+  <main class="min-h-screen bg-bg-primary px-5 pb-20 pt-24 sm:px-8 sm:pt-28">
+    <article class="mx-auto max-w-5xl" lang="zh-CN">
+      <router-link to="/" class="inline-flex pb-6 text-sm text-text-secondary transition-colors hover:text-accent">
+        返回首页
+      </router-link>
+
+      <header class="border-b border-border pb-8 sm:pb-10">
+        <h1 class="heading-serif max-w-4xl text-balance text-[clamp(1.9rem,5vw,3.65rem)] leading-tight text-text-primary">
+          {{ rulesTitle }}
+        </h1>
+      </header>
+
+      <div class="pt-8 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12">
+        <nav aria-label="规则目录" class="mb-8 h-fit border border-border bg-bg-card p-5 lg:sticky lg:top-24 lg:mb-0">
+          <h2 class="mb-3 text-sm font-semibold text-text-primary">规则目录</h2>
+          <ul class="grid grid-cols-2 gap-x-3 sm:grid-cols-3 lg:grid-cols-1">
+            <li v-for="(section, index) in rulesSections" :key="section.title">
+              <router-link
+                :to="{ path: '/rules', hash: '#article-' + (index + 1) }"
+                class="block py-1.5 text-sm leading-relaxed text-text-secondary transition-colors hover:text-accent"
+              >
+                {{ section.title }}
+              </router-link>
+            </li>
+          </ul>
+        </nav>
+
+        <div class="min-w-0">
+          <section
+            v-for="(section, index) in rulesSections"
+            :id="'article-' + (index + 1)"
+            :key="section.title"
+            :aria-labelledby="'article-heading-' + (index + 1)"
+            class="border-b border-border-subtle pb-7 pt-7 first:pt-0 sm:pb-8 sm:pt-8"
+          >
+            <h2 :id="'article-heading-' + (index + 1)" class="mb-3 text-xl font-semibold text-accent sm:text-2xl">
+              {{ section.title }}
+            </h2>
+            <p
+              v-for="paragraph in section.paragraphs"
+              :key="paragraph"
+              class="mb-3 whitespace-pre-wrap break-words text-base leading-[1.9] text-text-primary last:mb-0"
+            >
+              {{ paragraph }}
+            </p>
+          </section>
+
+          <div class="mt-8 flex flex-col gap-4 border border-border bg-bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div>
+              <h2 class="font-semibold text-text-primary">活动规则源文件</h2>
+              <p class="mt-1 text-sm text-text-secondary">Word 文档（.docx）</p>
+            </div>
+            <a
+              href="/downloads/game-jam-2026-rules.docx"
+              download="暨南大学计算机极客协会2026Gamejam.docx"
+              class="inline-flex min-h-11 items-center justify-center bg-btn-bg px-5 py-2.5 text-sm font-semibold text-btn-text transition-colors hover:bg-btn-hover"
+            >
+              下载原始 Word 文件
+            </a>
+          </div>
+        </div>
       </div>
-      <section class="space-y-3">
-        <h2 class="heading-serif text-2xl">报名与自由组队</h2>
-        <p>12 月 5 日开放报名和组队。参赛者可以创建队伍招募队友，也可以申请加入已有队伍。队伍至少有一名队长，队长须登记可联系的方式并确保可以参加最终展示。</p>
-        <p>招募和入队持续开放至活动结束。暂不设队伍人数上限，游戏引擎、开发语言、游戏类型及 AI 的使用均不限。</p>
-      </section>
-      <section class="space-y-3">
-        <h2 class="heading-serif text-2xl">作品提交与展示</h2>
-        <p>游戏主题于 12 月 6 日早上公布，开发在当晚奇妙夜结束后开始。作品提交于 12 月 13 日奇妙夜开始时截止，同日 20:00 展示作品，开发结束。</p>
-        <p>各队自行托管游戏文件。提交资料包括作品名称、封面、介绍、下载链接和作者名单。作品画廊在展示结束后开放。</p>
-        <p class="text-text-secondary">当前平台开放内容以首页为准，作品提交和画廊入口将另行开放。</p>
-      </section>
-      <section class="space-y-3">
-        <h2 class="heading-serif text-2xl">投票与结果</h2>
-        <p>作品展示结束后开放三天投票，具体起止由管理员设置。每位选手有三张选手票，每位玩家有三张玩家票。参赛者不得投给自己的作品。</p>
-        <p>投票期间隐藏票数。投票结束后静态展示评选结果，不设颁奖仪式。其余评选规则待公布。</p>
-      </section>
-    </div>
-  </article>
+    </article>
+  </main>
 </template>

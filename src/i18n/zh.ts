@@ -7,6 +7,7 @@ export default {
     judging: '评审',
     teams: '队伍',
     faq: '常见问题',
+    rules: '活动规则',
     applyNow: '报名与组队',
   },
   hero: {

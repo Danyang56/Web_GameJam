@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomePage from './pages/HomePage.vue'
 import VisionPage from './pages/VisionPage.vue'
+import RulesPage from './pages/RulesPage.vue'
 import ProfilePage from './pages/ProfilePage.vue'
 import AdminPage from './pages/AdminPage.vue'
 
@@ -9,12 +10,13 @@ const router = createRouter({
   routes: [
     { path: '/', component: HomePage },
     { path: '/vision', component: VisionPage },
-    { path: '/rules', redirect: '/' },
+    { path: '/rules', component: RulesPage },
     { path: '/profile/:id', component: ProfilePage },
     { path: '/admin', component: AdminPage },
   ],
-  scrollBehavior(_to, _from, savedPosition) {
+  scrollBehavior(to, _from, savedPosition) {
     if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash, top: 84 }
     return { top: 0 }
   },
 })

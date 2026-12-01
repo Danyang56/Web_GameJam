@@ -12,9 +12,12 @@ const { t } = useI18n()
           {{ t('footer.copyright') }}
         </div>
         <div class="flex items-center gap-6">
-          <a href="#teams" class="text-text-secondary hover:text-accent transition-colors text-sm font-semibold">
+          <router-link to="/rules" class="text-text-secondary hover:text-accent transition-colors text-sm font-semibold">
+            {{ t('nav.rules') }}
+          </router-link>
+          <router-link to="/#teams" class="text-text-secondary hover:text-accent transition-colors text-sm font-semibold">
             {{ t('footer.register') }}
-          </a>
+          </router-link>
         </div>
       </div>
     </div>
