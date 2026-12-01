@@ -10,7 +10,7 @@ export default {
     applyNow: '报名与组队',
   },
   hero: {
-    eyebrow: '面向暨南大学计算机计科协会 QQ 群成员',
+    eyebrow: '面向暨南大学计算机极客协会 QQ 群成员',
     name: '2026 Game Jam',
     tagline: '在限定时间里做出一个可玩的游戏',
     lines: ['在限定时间里做出一个可玩的游戏', '找到一起做游戏的队友', '把点子变成可玩的原型'],
@@ -209,7 +209,7 @@ export default {
     location: '报名与组队截止至 12 月 13 日 20:00 · 北京时间',
   },
   footer: {
-    copyright: '2026 Game Jam · 暨南大学计算机计科协会',
+    copyright: '2026 Game Jam · 暨南大学计算机极客协会',
     mainSite: '官网',
     register: '报名',
   },

@@ -19,7 +19,7 @@ const isEn = computed(() => locale.value === 'en')
 
       <template v-if="isEn">
         <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">About 2026 Game Jam</h1>
-        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向暨南大学计算机计科协会 QQ 群成员' }}</p>
+        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向暨南大学计算机极客协会 QQ 群成员' }}</p>
 
         <hr class="border-border mb-12" />
 
@@ -42,7 +42,7 @@ const isEn = computed(() => locale.value === 'en')
 
       <template v-else>
         <h1 class="heading-serif text-4xl md:text-5xl text-text-primary mb-4">关于2026 Game Jam</h1>
-        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向暨南大学计算机计科协会 QQ 群成员' }}</p>
+        <p class="text-text-tertiary mb-12">{{ isEn ? 'Date and venue to be announced' : '面向暨南大学计算机极客协会 QQ 群成员' }}</p>
 
         <hr class="border-border mb-12" />
 
