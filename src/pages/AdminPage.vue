@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
+import { registrationOpen } from '../composables/useGameJam'
 import { supabase } from '../lib/supabase'
 import QRCode from 'qrcode'
 
@@ -71,8 +72,6 @@ async function reactivateAnnouncement(id: string) {
   await loadAnnouncement()
 }
 
-// Submissions
-const submissions = ref<any[]>([])
 async function loadData() {
   loading.value = true
   const [{ data: p }, { data: t }] = await Promise.all([
@@ -95,11 +94,6 @@ const confirmedPending = computed(() => profiles.value.filter(p => !p.confirmed_
 const noTeam = computed(() => profiles.value.filter(p => !p.team_id).length)
 const inTeam = computed(() => profiles.value.filter(p => p.team_id).length)
 const lookingForTeam = computed(() => profiles.value.filter(p => p.looking_for_team && !p.team_id).length)
-const fullTeams = computed(() => teams.value.filter(t => {
-  const members = profiles.value.filter(p => p.team_id === t.id).length
-  return members >= (t.max_size || 3)
-}).length)
-const openTeams = computed(() => totalTeams.value - fullTeams.value)
 const modelStats = computed(() => {
   const stats: Record<string, number> = {}
   teams.value.forEach(t => { if (t.model && t.model in stats) stats[t.model]++ })
@@ -282,47 +276,12 @@ async function saveEdit() {
 
 // Redeem codes
 const redeemCodes = ref<any[]>([])
-const importModel = ref('MiniMax')
-const importText = ref('')
 
 async function loadCodes() {
   const { data, error } = await supabase.from('redeem_codes').select('*').order('created_at')
   if (error) console.error('[loadCodes]', error)
   redeemCodes.value = data || []
   console.log('[loadCodes]', redeemCodes.value.length, 'codes loaded')
-}
-
-const codeStats = computed(() => {
-  const s: Record<string, { total: number; available: number; assigned: number; used: number }> = {}
-  for (const c of redeemCodes.value) {
-    if (!s[c.model]) s[c.model] = { total: 0, available: 0, assigned: 0, used: 0 }
-    s[c.model].total++
-    s[c.model][c.status as 'available' | 'assigned' | 'used']++
-  }
-  return s
-})
-
-async function importCodes() {
-  const codes = importText.value.split('\n').map((c: string) => c.trim()).filter(Boolean)
-  if (!codes.length) return
-  const rows = codes.map(code => ({ code, model: importModel.value }))
-  await supabase.from('redeem_codes').insert(rows)
-  importText.value = ''
-  await loadCodes()
-}
-
-async function autoAssignCodes() {
-  const checkedInUsers = profiles.value.filter((p: any) => p.checked_in && p.team_id)
-  for (const p of checkedInUsers) {
-    const team = teams.value.find((t: any) => t.id === p.team_id)
-    if (!team || !['MiniMax', 'Kimi'].includes(team.model)) continue
-    const alreadyHas = redeemCodes.value.find((c: any) => c.assigned_to === p.id && c.status === 'assigned')
-    if (alreadyHas) continue
-    const available = redeemCodes.value.find((c: any) => c.model === team.model && c.status === 'available')
-    if (!available) continue
-    await supabase.from('redeem_codes').update({ status: 'assigned', assigned_to: p.id, assigned_at: new Date().toISOString() }).eq('id', available.id)
-  }
-  await loadCodes()
 }
 
 async function manualAssign(userId: string, model: string) {
@@ -352,7 +311,6 @@ async function dissolveTeam(team: any) {
   const { error } = await supabase.from('teams').delete().eq('id', team.id)
   if (error) { alert('解散队伍失败：' + error.message); return }
   await loadData()
-
 }
 
 watch(() => user.value?.id, async (id, _, onCleanup) => {
@@ -385,7 +343,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
 
     <!-- Admin panel -->
     <div v-else class="max-w-7xl mx-auto px-6">
-      <div class="flex items-center justify-between mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
         <h1 class="text-2xl font-bold text-white">2026 Game Jam 管理后台</h1>
         <div class="flex gap-2">
           <div class="relative">
@@ -411,7 +369,6 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-white">{{ totalTeams }}</p>
           <p class="text-xs text-gray-500 uppercase">队伍</p>
-          <p class="text-[10px] text-gray-600 mt-1">{{ fullTeams }} full · {{ openTeams }} open</p>
         </div>
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-green-400">{{ checkedIn }}</p>
@@ -454,75 +411,6 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
             <span class="text-[10px] text-gray-600 shrink-0">{{ new Date(a.created_at).toLocaleString() }}</span>
           </button>
         </div>
-      </div>
-
-      <!-- Submissions -->
-      <div v-if="submissions.length" class="mb-8 p-4 bg-gray-900 border border-gray-800">
-        <p class="text-xs text-gray-500 uppercase tracking-wider mb-3 font-bold">Submissions ({{ submissions.length }})</p>
-        <div v-for="s in submissions" :key="s.id" class="flex items-center justify-between py-2 border-b border-gray-800/50 last:border-0">
-          <div>
-            <p class="text-sm font-semibold">{{ teams.find(t => t.id === s.team_id)?.name || s.team_id }}</p>
-            <a :href="s.github_url" target="_blank" class="text-xs text-blue-400 hover:underline">{{ s.github_url }}</a>
-          </div>
-          <span class="text-[10px] text-gray-600">{{ new Date(s.submitted_at).toLocaleString() }}</span>
-        </div>
-      </div>
-
-      <!-- Redeem Codes -->
-      <div class="mb-8 p-4 bg-gray-900 border border-gray-800">
-        <div class="flex items-center justify-between mb-4">
-          <p class="text-xs text-gray-500 uppercase tracking-wider font-bold">Redeem Codes</p>
-          <button @click="autoAssignCodes" class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-xs font-bold uppercase tracking-widest">Auto-assign All</button>
-        </div>
-
-        <!-- Code stats -->
-        <div class="flex gap-4 mb-4">
-          <div v-for="(s, model) in codeStats" :key="model" class="text-xs">
-            <span class="text-white font-bold">{{ model }}</span>:
-            <span class="text-emerald-400">{{ s.available }} free</span> /
-            <span class="text-blue-400">{{ s.assigned }} assigned</span> /
-            <span class="text-gray-500">{{ s.used }} used</span>
-          </div>
-        </div>
-
-        <!-- Import -->
-        <div class="flex gap-2 mb-4">
-          <select v-model="importModel" class="px-2 py-1 bg-gray-800 border border-gray-700 text-white text-xs">
-            <option>MiniMax</option>
-            <option>Kimi</option>
-          </select>
-          <textarea v-model="importText" rows="2" placeholder="Paste codes, one per line..."
-            class="flex-1 px-2 py-1 bg-gray-800 border border-gray-700 text-white text-xs focus:border-amber-500 focus:outline-none"></textarea>
-          <button @click="importCodes" :disabled="!importText.trim()" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-xs font-bold uppercase disabled:opacity-50">Import</button>
-        </div>
-
-        <!-- Full code list -->
-        <details class="mt-4">
-          <summary class="text-xs text-gray-500 cursor-pointer hover:text-gray-300">View all codes ({{ redeemCodes.length }})</summary>
-          <div class="mt-2 max-h-64 overflow-y-auto">
-            <table class="w-full text-xs">
-              <thead>
-                <tr class="text-gray-600 uppercase border-b border-gray-800">
-                  <th class="py-1 px-2 text-left">Code</th>
-                  <th class="py-1 px-2 text-left">Model</th>
-                  <th class="py-1 px-2 text-left">Status</th>
-                  <th class="py-1 px-2 text-left">Assigned To</th>
-                  <th class="py-1 px-2 text-left">Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="c in redeemCodes" :key="c.id" class="border-b border-gray-800/30"
-                  :class="c.status === 'assigned' ? 'text-blue-400' : c.status === 'used' ? 'text-gray-600 line-through' : 'text-emerald-400'">
-                  <td class="py-1 px-2 font-mono">{{ c.code }}</td>
-                  <td class="py-1 px-2">{{ c.model }}</td>
-                  <td class="py-1 px-2">{{ c.status }}</td>
-                  <td class="py-1 px-2">{{ c.assigned_to ? (profiles.find((p: any) => p.id === c.assigned_to)?.name || c.assigned_to) : '—' }}</td>
-                  <td class="py-1 px-2 text-gray-600">{{ c.assigned_at ? new Date(c.assigned_at).toLocaleString() : '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
       </div>
 
       <!-- Stats Row 2: Breakdown -->
@@ -665,7 +553,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
                 <td class="py-3 px-3 text-gray-400">{{ p.role || '—' }}</td>
                 <td class="py-3 px-3 text-gray-400">{{ getTeamName(p.team_id) }}</td>
                 <td class="py-3 px-3 text-center">
-                  <button @click="toggleApproved(p)" class="w-6 h-6 border-2 rounded inline-flex items-center justify-center transition-colors"
+                  <button @click="toggleApproved(p)" :aria-label="p.approved ? '取消审核' : '标记已审核'" class="w-6 h-6 border-2 rounded inline-flex items-center justify-center transition-colors"
                     :class="p.approved ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-600 hover:border-blue-500'">
                     <svg v-if="p.approved" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
                   </button>
@@ -725,7 +613,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
                   </div>
                 </td>
                 <td class="py-3 px-3 text-gray-400">{{ getLeaderName(t.id) }}</td>
-                <td class="py-3 px-3 text-gray-400">{{ getTeamMembers(t.id).length }} / {{ t.max_size || 3 }}</td>
+                <td class="py-3 px-3 text-gray-400">{{ getTeamMembers(t.id).length }} 人</td>
                 <td class="py-3 px-3 text-gray-400">{{ t.model || '—' }}</td>
                 <td class="py-3 px-3">
                   <div class="flex flex-wrap gap-1">
@@ -733,7 +621,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
                   </div>
                 </td>
                 <td class="py-3 px-3">
-                  <span :class="t.locked ? 'text-red-400' : 'text-green-400'" class="text-xs font-semibold">{{ t.locked ? 'Locked' : 'Open' }}</span>
+                  <span :class="registrationOpen ? 'text-green-400' : 'text-gray-400'" class="text-xs font-semibold">{{ registrationOpen ? '招募中' : '招募未开放' }}</span>
                 </td>
                 <td class="py-3 px-3">
                   <div class="flex gap-2">
@@ -828,7 +716,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
             </div>
             <div class="grid grid-cols-2 gap-3 text-xs text-gray-400">
               <p><span class="text-gray-600">Model:</span> {{ viewingTeam.model || '—' }}</p>
-              <p><span class="text-gray-600">Status:</span> {{ viewingTeam.locked ? 'Locked' : 'Open' }}</p>
+              <p><span class="text-gray-600">组队状态</span> {{ registrationOpen ? '招募中' : '招募未开放' }}</p>
               <p v-if="viewingTeam.contact_email">队长联系方式 · {{ viewingTeam.contact_email }}</p>
               <p v-if="viewingTeam.github_repo"><span class="text-gray-600">Repo:</span> <a :href="viewingTeam.github_repo" target="_blank" class="text-blue-400 hover:underline">Link</a></p>
             </div>

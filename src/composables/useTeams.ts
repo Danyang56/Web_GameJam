@@ -29,6 +29,7 @@ const error = ref('')
 const lastUpdated = ref<Date | null>(null)
 
 let realtimeSetup = false
+let latestTeamRequest = 0
 
 function profileRowToUser(row: Record<string, any>): User {
   return {
@@ -91,10 +92,13 @@ export function useTeams() {
   })
 
   async function fetchTeams() {
+    const request = ++latestTeamRequest
+    const { data: { session } } = await supabase.auth.getSession()
     const [{ data: profileRows }, { data: teamRows }] = await Promise.all([
-      supabase.from('game_jam_participant_directory').select('*'),
+      session ? supabase.from('game_jam_participant_directory').select('*') : { data: [] },
       supabase.from('game_jam_team_directory').select('*').order('created_at'),
     ])
+    if (request !== latestTeamRequest) return
     const allUsers = (profileRows ?? []).map(profileRowToUser)
     users.value = allUsers
     teams.value = (teamRows ?? []).map(r => teamRowToTeam(r, allUsers))
@@ -220,14 +224,12 @@ export function useTeams() {
 
   onMounted(() => {
     fetchTeams()
-    fetchInvitations()
     if (!realtimeSetup) {
       realtimeSetup = true
       supabase
         .channel('teams-realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, fetchTeams)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, fetchTeams)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'team_invitations' }, fetchInvitations)
         .subscribe()
     }
   })
