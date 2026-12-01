@@ -50,11 +50,10 @@ const AUTH_KEY: InjectionKey<{
   logout: () => void
   updateProfile: (data: Partial<User>) => Promise<boolean>
   changePassword: (newPassword: string) => Promise<boolean>
-  sendPasswordReset: (email: string) => Promise<boolean>
   fetchMe: () => Promise<void>
   error: Ref<string>
   showAuthModal: Ref<boolean>
-  authModalTab: Ref<'login' | 'register' | 'forgot'>
+  authModalTab: Ref<'login' | 'register'>
   showChangePasswordModal: Ref<boolean>
   promptAuth: (tab?: 'login' | 'register') => void
 }> = Symbol('auth')
@@ -63,7 +62,7 @@ const user = ref<User | null>(null)
 const isLoggedIn = ref(false)
 const error = ref('')
 const showAuthModal = ref(false)
-const authModalTab = ref<'login' | 'register' | 'forgot'>('register')
+const authModalTab = ref<'login' | 'register'>('register')
 const showChangePasswordModal = ref(false)
 
 function promptAuth(tab: 'login' | 'register' = 'register') {
@@ -112,7 +111,7 @@ export function provideAuth() {
       // profile 还未创建（触发器延迟），用 session 构建基础对象
       user.value = {
         id: session.user.id,
-        name: session.user.user_metadata?.name ?? session.user.email?.split('@')[0] ?? '',
+        name: session.user.user_metadata?.name?.trim() || ('参赛者 ' + session.user.id.slice(0, 8)),
         email: session.user.email,
         githubId: '', role: '', avatar: '', themes: [], preferredModel: '',
         bio: '', discord: '', twitter: '', telegram: '', linkedin: '', website: '',
@@ -147,19 +146,19 @@ export function provideAuth() {
       },
     })
     if (signUpError) { error.value = signUpError.message; return false }
-    if (!authData.user) { error.value = 'Registration failed'; return false }
+    if (!authData.user) { error.value = '注册未完成，请重试。'; return false }
 
     // Supabase 的"安全"行为：邮箱已注册时返回 user 但 identities 为空，不发邮件
     if (Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
-      error.value = 'This email is already registered. Please login instead, or use Forgot Password if you lost access.'
+      error.value = '该邮箱已报名，请直接登录。'
       return false
     }
 
-    // Supabase 的触发器负责保存报名资料。
-    if (authData.session) {
-      await supabase.auth.setSession(authData.session)
-      await fetchMe()
+    if (!authData.session) {
+      error.value = '当前无法完成注册，请联系活动管理员。'
+      return false
     }
+    await fetchMe()
     return true
   }
 
@@ -171,15 +170,6 @@ export function provideAuth() {
     if (user.value && !user.value.passwordChanged) {
       showChangePasswordModal.value = true
     }
-    return true
-  }
-
-  async function sendPasswordReset(email: string): Promise<boolean> {
-    error.value = ''
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: import.meta.env.VITE_SITE_URL || window.location.origin,
-    })
-    if (resetError) { error.value = resetError.message; return false }
     return true
   }
 
@@ -247,7 +237,7 @@ export function provideAuth() {
 
   onMounted(() => fetchMe())
 
-  const ctx = { user, isLoggedIn, register, login, logout, updateProfile, changePassword, sendPasswordReset, fetchMe, error, showAuthModal, authModalTab, showChangePasswordModal, promptAuth }
+  const ctx = { user, isLoggedIn, register, login, logout, updateProfile, changePassword, fetchMe, error, showAuthModal, authModalTab, showChangePasswordModal, promptAuth }
   provide(AUTH_KEY, ctx)
   return ctx
 }

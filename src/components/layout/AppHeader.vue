@@ -10,7 +10,7 @@ import QRCode from 'qrcode'
 import { supabase } from '../../lib/supabase'
 
 const { t, locale } = useI18n()
-const { user, isLoggedIn, login, register, logout, updateProfile, changePassword, sendPasswordReset, error: authError, showAuthModal, authModalTab, showChangePasswordModal } = useAuth()
+const { user, isLoggedIn, login, register, logout, updateProfile, changePassword, error: authError, showAuthModal, authModalTab, showChangePasswordModal } = useAuth()
 const newPassword = ref('')
 const confirmPassword = ref('')
 const changePwError = ref('')
@@ -123,23 +123,12 @@ watch(showAuthModal, (open) => {
   }
 })
 
-const forgotSent = ref(false)
-const registerNeedsConfirm = ref(false)
-const confirmedEmail = ref('')
 
 async function submitLogin() {
   authLoading.value = true
   const ok = await login(loginEmail.value, loginPassword.value)
   authLoading.value = false
   if (ok) showAuthModal.value = false
-}
-
-async function submitForgot() {
-  authLoading.value = true
-  forgotSent.value = false
-  const ok = await sendPasswordReset(loginEmail.value)
-  authLoading.value = false
-  if (ok) forgotSent.value = true
 }
 
 async function submitRegister() {
@@ -166,9 +155,6 @@ async function submitRegister() {
   if (ok && isLoggedIn.value) {
     showAuthModal.value = false
     document.getElementById('teams')?.scrollIntoView({ behavior: 'smooth' })
-  } else if (ok) {
-    confirmedEmail.value = regEmail.value
-    registerNeedsConfirm.value = true
   }
 }
 
@@ -473,44 +459,25 @@ async function saveProfile() {
             <button type="submit" :disabled="authLoading" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors disabled:opacity-50">
               {{ locale === 'zh' ? (authLoading ? '正在登录…' : '登录') : (authLoading ? 'Logging in...' : 'Login') }}
             </button>
-            <p class="text-center text-xs text-text-secondary mt-1">
-              <button type="button" @click="authModalTab = 'forgot'; authError = ''" class="text-accent hover:underline">{{ locale === 'zh' ? '忘记密码？' : 'Forgot password?' }}</button>
-            </p>
             <p class="text-center text-xs text-text-secondary">
               {{ locale === 'zh' ? '还没有账号？' : "Don't have an account?" }}
               <button type="button" @click="authModalTab = 'register'; authError = ''" class="text-accent hover:underline">{{ locale === 'zh' ? '注册报名' : 'Register' }}</button>
             </p>
           </form>
 
-          <!-- Forgot password form -->
-          <div v-else-if="authModalTab === 'forgot'" class="space-y-5">
-            <p class="text-sm text-text-secondary">Enter your email and we'll send you a reset link.</p>
-            <div>
-              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '邮箱' : 'Email' }}</label>
-              <input v-model="loginEmail" type="email" required placeholder="your@email.com" :class="inputClass" />
-            </div>
-            <div v-if="forgotSent" class="text-green-400 text-sm text-center">Reset email sent! Check your inbox.</div>
-            <button type="button" :disabled="authLoading" @click="submitForgot" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors disabled:opacity-50">
-              {{ authLoading ? 'Sending...' : 'Send Reset Link' }}
-            </button>
-            <p class="text-center text-xs text-text-secondary">
-              <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">{{ locale === 'zh' ? '返回登录' : 'Back to login' }}</button>
-            </p>
-          </div>
-
           <!-- Register form -->
           <form v-else @submit.prevent="submitRegister" class="space-y-5">
             <div>
-              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '姓名' : 'Name' }} <span class="text-accent-red">*</span></label>
-              <input v-model="regName" type="text" required placeholder="Your name" :class="inputClass" />
+              <label for="jam-display-name" class="block text-sm text-text-secondary mb-1">昵称（选填）</label>
+              <input id="jam-display-name" v-model="regName" type="text" maxlength="80" autocomplete="nickname" placeholder="留空会自动生成昵称" :class="inputClass" />
             </div>
             <div>
               <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '邮箱' : 'Email' }} <span class="text-accent-red">*</span></label>
-              <input v-model="regEmail" type="email" required placeholder="your@email.com" :class="inputClass" />
+              <input v-model="regEmail" type="email" required autocomplete="username" placeholder="your@email.com" :class="inputClass" />
             </div>
             <div>
               <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '密码' : 'Password' }} <span class="text-accent-red">*</span></label>
-              <input v-model="regPassword" type="password" required placeholder="Password" :class="inputClass" />
+              <input v-model="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="至少 6 个字符" :class="inputClass" />
             </div>
 
             <div>
@@ -529,20 +496,15 @@ async function saveProfile() {
               <span class="text-sm text-text-secondary">{{ locale === 'zh' ? '我正在寻找队伍' : 'Looking for a team' }}</span>
             </label>
 
-            <div v-if="registerNeedsConfirm" class="p-4 bg-green-900/30 border border-green-500/30 text-green-300 text-sm text-center">
-              {{ locale === 'zh' ? '确认邮件已发送至' : 'A confirmation email has been sent to' }} <strong>{{ confirmedEmail }}</strong>{{ locale === 'zh' ? '。请查收邮件并点击链接激活账号。' : '. Open the link in the email to activate your account.' }}
-            </div>
-            <template v-else>
-              <p v-if="!registrationOpen" class="text-sm text-text-secondary text-center">{{ registrationStatus }}</p>
-              <p v-else class="text-sm text-text-secondary">本活动面向游戏开发社 QQ 群成员。注册后可自主创建队伍或申请加入。</p>
-              <button type="submit" :disabled="authLoading || !registrationOpen" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold disabled:opacity-50">
-                {{ authLoading ? '正在注册…' : '注册报名' }}
-              </button>
-              <p class="text-center text-xs text-text-secondary">
-                已有账号？
-                <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">登录</button>
-              </p>
-            </template>
+            <p v-if="!registrationOpen" class="text-sm text-text-secondary text-center">{{ registrationStatus }}</p>
+            <p v-else class="text-sm text-text-secondary">本活动面向游戏开发社 QQ 群成员。请记住密码，本站暂不提供邮件找回。</p>
+            <button type="submit" :disabled="authLoading || !registrationOpen" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold disabled:opacity-50">
+              {{ authLoading ? '正在注册…' : '注册报名' }}
+            </button>
+            <p class="text-center text-xs text-text-secondary">
+              已有账号？
+              <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">登录</button>
+            </p>
           </form>
         </div>
       </div>

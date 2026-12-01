@@ -6,7 +6,7 @@
 
 1. 新建 Supabase 项目，在 SQL Editor 依文件名顺序执行 `supabase/migrations/` 下的脚本。基础建表语句已经收录在 `20260421_00_bootstrap.sql`，无需再次执行文档中的建表示例。
 2. 将仓库的 `main` 分支连接到 Vercel，并配置 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 和 `VITE_SITE_URL`。前端使用 Supabase 的 publishable key。
-3. 在 Supabase 的 Authentication → URL Configuration 中将 Site URL 设置为正式 Vercel 域名。开启邮件确认时，先配置能给参赛者发信的 Custom SMTP。
+3. 在 Supabase 的 Authentication → URL Configuration 中将 Site URL 设置为正式 Vercel 域名。在 Sign In / Providers → Email 中保留邮箱登录和新用户报名，关闭 Confirm email。参赛者只需提供邮箱和密码，昵称选填。网站不会发验证邮件或提供邮件找回密码。
 
 ### 管理员
 
