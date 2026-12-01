@@ -4,20 +4,22 @@ import { useAuth } from '../../composables/useAuth'
 import { registrationOpen, registrationStatus } from '../../composables/useGameJam'
 import { useTeams, type Team } from '../../composables/useTeams'
 
-const { user, isLoggedIn, promptAuth, fetchMe } = useAuth()
+const { user, isLoggedIn, promptAuth, fetchMe, showAuthModal } = useAuth()
 const { teams, loading, error, fetchTeams, createTeam, editTeam, joinTeam, cancelJoin,
   approveJoin, rejectJoin, leaveTeam, kickMember } = useTeams()
 
 const mode = ref<'create' | 'view' | 'edit' | null>(null)
 const activeId = ref('')
 const activeTeam = computed(() => teams.value.find(team => team.id === activeId.value))
-const myTeam = computed(() => teams.value.find(team => team.members.some(member => member.id === user.value?.id)))
+const myTeamId = computed(() => user.value?.teamId
+  ?? teams.value.find(team => team.members.some(member => member.id === user.value?.id))?.id)
 const isLeader = computed(() => !!activeTeam.value && activeTeam.value.leaderId === user.value?.id)
-const isMember = computed(() => !!myTeam.value && myTeam.value.id === activeId.value)
+const isMember = computed(() => myTeamId.value === activeId.value)
 const hasRequest = computed(() => activeTeam.value?.pendingJoins?.includes(user.value?.id ?? ''))
 const form = ref({ name: '', contact: '', projectIdea: '' })
 const status = ref('')
 const ready = ref(false)
+const createAfterAuth = ref(false)
 let refreshTimer: number
 
 async function refresh() {
@@ -31,6 +33,26 @@ onMounted(() => {
 })
 onUnmounted(() => window.clearInterval(refreshTimer))
 watch(isLoggedIn, refresh)
+watch([isLoggedIn, showAuthModal], ([loggedIn, authOpen]) => {
+  if (!createAfterAuth.value || authOpen) return
+  createAfterAuth.value = false
+  if (loggedIn && !myTeamId.value && registrationOpen.value) openForm()
+})
+
+function startCreating() {
+  if (!isLoggedIn.value) {
+    createAfterAuth.value = true
+    promptAuth('login')
+    return
+  }
+  openForm()
+}
+
+async function openMyTeam() {
+  if (!teams.value.some(team => team.id === myTeamId.value)) await refresh()
+  const team = teams.value.find(item => item.id === myTeamId.value)
+  if (team) inspect(team)
+}
 
 function inspect(team: Team) {
   activeId.value = team.id
@@ -80,15 +102,14 @@ const inputClass = 'w-full px-3 py-2.5 bg-input-bg border border-input-border te
       <div class="text-center mb-10">
         <h2 class="heading-serif text-4xl md:text-5xl">报名与<span class="accent-text">组队</span></h2>
         <p class="text-text-secondary mt-3">创建队伍招募队友，或浏览其他队伍并向队长申请加入。</p>
-        <p class="text-text-secondary mt-2 text-sm">暂不设队伍人数上限。</p>
         <p v-if="!registrationOpen" class="text-accent mt-4 font-semibold">{{ registrationStatus }}</p>
         <div class="flex flex-wrap justify-center gap-3 mt-5">
+          <button v-if="myTeamId" @click="openMyTeam" class="bg-btn-bg text-btn-text px-6 py-3 font-semibold">我的队伍</button>
+          <button v-else-if="registrationOpen" @click="startCreating" class="bg-btn-bg text-btn-text px-6 py-3 font-semibold">创建队伍</button>
           <template v-if="!isLoggedIn">
-            <button v-if="registrationOpen" @click="promptAuth('register')" class="bg-btn-bg text-btn-text px-6 py-3 font-semibold">注册报名</button>
+            <button v-if="registrationOpen" @click="promptAuth('register')" class="border border-border px-6 py-3">注册报名</button>
             <button @click="promptAuth('login')" class="border border-border px-6 py-3">登录</button>
           </template>
-          <button v-else-if="myTeam" @click="inspect(myTeam)" class="bg-btn-bg text-btn-text px-6 py-3 font-semibold">我的队伍</button>
-          <button v-else-if="registrationOpen" @click="openForm()" class="bg-btn-bg text-btn-text px-6 py-3 font-semibold">创建队伍</button>
         </div>
         <p v-if="status" role="status" class="text-accent mt-3 text-sm">{{ status }}</p>
       </div>
@@ -127,13 +148,13 @@ const inputClass = 'w-full px-3 py-2.5 bg-input-bg border border-input-border te
             <label class="block text-sm">
               <span class="block mb-1">队长联系方式</span>
               <input v-model="form.contact" :class="inputClass" required maxlength="200" placeholder="例如 QQ 号或邮箱" />
-              <span class="block mt-1 text-xs text-text-secondary">仅队长本人和管理员可见。队长须确保能参加 12 月 13 日 20:00 的作品展示。</span>
+              <span class="block mt-1 text-xs text-text-secondary">仅队长本人和管理员可见。</span>
             </label>
             <label class="block text-sm">
               <span class="block mb-1">队伍介绍（选填）</span>
               <textarea v-model="form.projectIdea" :class="inputClass" rows="3" maxlength="1000" placeholder="介绍你的点子，或说说你想招募什么样的队友"></textarea>
             </label>
-            <button :disabled="loading || !registrationOpen" class="w-full bg-btn-bg text-btn-text px-4 py-3 font-semibold disabled:opacity-50">{{ loading ? '保存中…' : '保存队伍' }}</button>
+            <button :disabled="loading || !registrationOpen" class="w-full bg-btn-bg text-btn-text px-4 py-3 font-semibold disabled:opacity-50">{{ loading ? '提交中…' : mode === 'create' ? '创建队伍' : '保存修改' }}</button>
           </form>
 
           <template v-else-if="activeTeam">
@@ -149,8 +170,8 @@ const inputClass = 'w-full px-3 py-2.5 bg-input-bg border border-input-border te
 
             <div v-if="registrationOpen" class="flex flex-wrap items-center gap-3">
               <button v-if="!isLoggedIn" @click="mode = null; promptAuth('login')" class="bg-btn-bg text-btn-text px-4 py-2">登录后申请加入</button>
-              <button v-else-if="!myTeam && !hasRequest" :disabled="loading" @click="complete(joinTeam(activeId), '入队申请已发送，等待队长确认。')" class="bg-btn-bg text-btn-text px-4 py-2">申请加入</button>
-              <template v-else-if="!myTeam && hasRequest">
+              <button v-else-if="!myTeamId && !hasRequest" :disabled="loading" @click="complete(joinTeam(activeId), '入队申请已发送，等待队长确认。')" class="bg-btn-bg text-btn-text px-4 py-2">申请加入</button>
+              <template v-else-if="!myTeamId && hasRequest">
                 <span class="text-sm text-accent">等待队长确认</span>
                 <button :disabled="loading" @click="complete(cancelJoin(activeId), '已撤回申请。')" class="border border-border px-4 py-2">撤回申请</button>
               </template>

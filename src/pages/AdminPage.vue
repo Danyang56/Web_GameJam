@@ -8,7 +8,7 @@ import QRCode from 'qrcode'
 function userAvatar(p: any): string {
   if (p.avatar) return p.avatar
   if (p.github_id) return `https://avatars.githubusercontent.com/${p.github_id.replace(/^@/, '')}`
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name || '?')}&background=333&color=fff&size=64`
+  return '/default-avatar.svg'
 }
 
 const { user, isLoggedIn, promptAuth } = useAuth()

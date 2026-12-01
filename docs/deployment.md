@@ -2,11 +2,12 @@
 
 ## 2026 Game Jam
 
-线上环境使用 Vercel 的 Vite 构建预设和独立的 Supabase 项目。
+活动站点托管在野草云，由 Nginx 提供 HTTPS。浏览器通过站点同源地址访问 Supabase 的认证、数据库和实时接口。
 
 1. 新建 Supabase 项目，在 SQL Editor 依文件名顺序执行 `supabase/migrations/` 下的脚本。基础建表语句已经收录在 `20260421_00_bootstrap.sql`，无需再次执行文档中的建表示例。
-2. 将仓库的 `main` 分支连接到 Vercel，并配置 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 和 `VITE_SITE_URL`。前端使用 Supabase 的 publishable key。
-3. 在 Supabase 的 Authentication → URL Configuration 中将 Site URL 设置为正式 Vercel 域名。在 Sign In / Providers → Email 中保留邮箱登录和新用户报名，关闭 Confirm email。参赛者只需提供邮箱和密码，昵称选填。网站不会发验证邮件或提供邮件找回密码。
+2. 使用 `yecaoyun` 分支构建前端。将 `VITE_SITE_URL` 和 `VITE_SUPABASE_URL` 设为正式站 HTTPS 地址，将 `VITE_SUPABASE_ANON_KEY` 设为 Supabase 的 publishable key。上传 `dist/` 的内容到新版本目录后，将 `/var/www/game-jam/current` 切换到该目录。
+3. 部署 [Nginx 配置](../deploy/yecaoyun/nginx.conf)。证书由 `game-jam-certificate.timer` 定时续期，续期成功后自动重新加载 Nginx。
+4. 在 Supabase 的 Authentication → URL Configuration 中将 Site URL 设为正式站 HTTPS 地址。在 Sign In / Providers → Email 中保留邮箱登录和新用户报名，关闭 Confirm email。参赛者只需提供邮箱和密码，昵称选填。网站不提供邮件找回密码。
 
 ### 管理员
 

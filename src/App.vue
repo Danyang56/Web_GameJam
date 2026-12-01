@@ -7,17 +7,13 @@ import AppFooter from './components/layout/AppFooter.vue'
 import InteractiveEffects from './components/effects/InteractiveEffects.vue'
 import AnnouncementBanner from './components/effects/AnnouncementBanner.vue'
 import SectionNav from './components/effects/SectionNav.vue'
-import RulesPage from './pages/RulesPage.vue'
-import { computed, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted, onUnmounted } from 'vue'
 import { refreshGameJamWindow } from './composables/useGameJam'
 
 provideI18n()
 provideAuth()
 provideTheme()
 
-const route = useRoute()
-const currentPath = computed(() => route.path)
 let scheduleTimer: number
 onMounted(() => {
   refreshGameJamWindow()
@@ -29,8 +25,7 @@ onUnmounted(() => window.clearInterval(scheduleTimer))
 <template>
   <AppHeader />
   <AnnouncementBanner />
-  <RulesPage v-if="currentPath === '/rules'" />
-  <router-view v-else />
+  <router-view />
   <AppFooter />
   <InteractiveEffects />
   <SectionNav />
