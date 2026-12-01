@@ -1,13 +1,13 @@
 import { computed, ref } from 'vue'
 import { supabase } from '../lib/supabase'
 
-const opensAt = ref(Date.parse('2026-12-05T00:00:00+08:00'))
+const opensAt = ref(Date.parse('2026-12-01T00:00:00+08:00'))
 const closesAt = ref(Date.parse('2026-12-13T20:00:00+08:00'))
 const now = ref(Date.now())
 
 export const registrationOpen = computed(() => now.value >= opensAt.value && now.value < closesAt.value)
 export const registrationStatus = computed(() =>
-  now.value < opensAt.value ? '12 月 5 日开放报名与组队' : '报名与组队已结束'
+  now.value < opensAt.value ? '报名与组队尚未开放' : '报名与组队已结束'
 )
 
 export function refreshGameJamWindow() {

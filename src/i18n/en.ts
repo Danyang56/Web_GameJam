@@ -14,7 +14,7 @@ export default {
     name: '2026 Game Jam',
     tagline: 'Make a playable game in a limited time',
     lines: ['Make a playable game in a limited time', 'Find teammates to make games with', 'Turn an idea into a playable prototype'],
-    location: 'Registration opens December 5 · UTC+8',
+    location: 'Registration and team formation end December 13 at 20:00 · UTC+8',
     live: 'Event in progress',
     ended: 'Event concluded',
     days: 'Days',
@@ -206,7 +206,7 @@ export default {
   cta: {
     title: 'Find Your Game Jam Teammates',
     tagline: 'Start a team around your idea, or see what other teams are working on.',
-    location: 'Registration opens December 5 · UTC+8',
+    location: 'Registration and team formation end December 13 at 20:00 · UTC+8',
   },
   footer: {
     copyright: '2026 Game Jam · Game Development Club',

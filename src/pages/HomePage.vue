@@ -14,7 +14,7 @@ useVideoAutoplay()
 
 const schedule = [
   { time: '12 月 2 日至 5 日', activity: '活动宣传' },
-  { time: '12 月 5 日', activity: '开放报名与自由组队' },
+  { time: '12 月 1 日至 13 日 20:00', activity: '报名与自由组队' },
   { time: '12 月 6 日早上', activity: '公布游戏主题' },
   { time: '12 月 6 日奇妙夜结束后', activity: '正式开始开发' },
   { time: '12 月 13 日奇妙夜开始时', activity: '作品提交截止' },
