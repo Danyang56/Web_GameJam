@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ProjectImage from '../components/showcase/ProjectImage.vue'
 import { useAuth } from '../composables/useAuth'
 import { useI18n } from '../composables/useI18n'
-import { isShowcaseDemo } from '../lib/supabase'
+import { isShowcaseDemo, supabase } from '../lib/supabase'
 import { castVote, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject } from '../lib/showcase'
 
 const copy = {
@@ -126,19 +126,19 @@ function choose(work: ShowcaseProject) {
 
 async function vote(projectId: string) {
   if (showcase.value?.phase !== 'open' || pending.value) return
-  const voter = user.value?.id
-  if (!voter && !isShowcaseDemo) {
-    promptAuth('login')
-    return
-  }
   pending.value = projectId
   notice.value = undefined
   try {
+    const voter = isShowcaseDemo ? undefined : (await supabase.auth.getSession()).data.session?.user.id
+    if (!voter && !isShowcaseDemo) {
+      promptAuth('login')
+      return
+    }
     // Retrying an uncertain response resends the same ballot.
     const ballotId = pendingBallots.get(projectId) ?? crypto.randomUUID()
     pendingBallots.set(projectId, ballotId)
     const { status, remaining } = await castVote(projectId, ballotId)
-    if (voter !== user.value?.id) return
+    if (!isShowcaseDemo && voter !== (await supabase.auth.getSession()).data.session?.user.id) return
     pendingBallots.delete(projectId)
     if (showcase.value) showcase.value.remaining_votes = remaining
     const message = status === 'recorded' ? 'receipt' : status === 'already_recorded' ? 'already' : status
