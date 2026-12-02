@@ -1,8 +1,12 @@
 import { isShowcaseDemo, supabase } from './supabase'
 
-export type VoteKind = 'player' | 'developer'
 export type VotingPhase = 'scheduled' | 'open' | 'closed'
-type VoteStatus = 'recorded' | 'already_recorded' | 'unavailable' | Exclude<VotingPhase, 'open'>
+type VoteStatus = 'recorded' | 'already_recorded' | 'unavailable' | 'quota_used' | 'own_work' | Exclude<VotingPhase, 'open'>
+
+interface VoteReceipt {
+  status: VoteStatus
+  remaining: number | null
+}
 
 export interface ShowcaseProject {
   id: string
@@ -30,6 +34,9 @@ export interface Showcase {
   server_time: string
   projects: ShowcaseProject[]
   results: ShowcaseResult[] | null
+  voting_test?: boolean
+  remaining_votes?: number | null
+  own_project_id?: string | null
 }
 
 export function httpUrl(value: string) {
@@ -59,10 +66,10 @@ export async function loadMyWork(teamId: string) {
   return data as ShowcaseProject | null
 }
 
-export async function castVote(projectId: string, kind: VoteKind, ballotId: string) {
+export async function castVote(projectId: string, ballotId: string): Promise<VoteReceipt> {
   const { data, error } = await supabase.rpc('cast_game_jam_vote', {
-    p_project_id: projectId, p_kind: kind, p_ballot_id: ballotId,
+    p_project_id: projectId, p_ballot_id: ballotId, ...(isShowcaseDemo ? { p_kind: 'player' } : {}),
   })
   if (error) throw error
-  return data as VoteStatus
+  return isShowcaseDemo ? { status: data as VoteStatus, remaining: null } : data as VoteReceipt
 }

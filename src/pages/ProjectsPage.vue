@@ -2,53 +2,56 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProjectImage from '../components/showcase/ProjectImage.vue'
+import { useAuth } from '../composables/useAuth'
 import { useI18n } from '../composables/useI18n'
 import { isShowcaseDemo } from '../lib/supabase'
-import { castVote, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject, type VoteKind } from '../lib/showcase'
+import { castVote, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject } from '../lib/showcase'
 
 const copy = {
   zh: {
     title: '作品展区', intro: '试玩 Game Jam 参赛作品，为你喜欢的游戏投一票。',
     submit: '提交或管理作品', open: '投票进行中', closed: '投票已结束', scheduled: '投票尚未开始',
-    hidden: '投票截止后分别公布玩家票与开发者票。', opens: '开始时间', closes: '截止时间',
+    hidden: '投票截止后分别公布玩家票与选手票。', testNote: '测试票单独记录。', opens: '开始时间', closes: '截止时间',
     galleryScheduled: '作品展区尚未开放。',
     loading: '正在加载作品…', empty: '暂时没有公开作品。', browse: '浏览作品',
     about: '游戏介绍', authors: '作者', download: '下载游戏', sampleDownload: '下载示例文件',
-    noDownload: '下载链接暂不可用', vote: '为这款游戏投票',
-    player: '投玩家票', developer: '投开发者票',
-    sending: '提交中…', playerNote: '玩家无需登录，参赛成员请选择开发者票。',
+    noDownload: '下载链接暂不可用', vote: '为这款作品投一票', votingTest: '测试投票进行中',
+    sending: '提交中…', signIn: '登录后可投票，每个账号最多三票。',
+    own_work: '选手不能投票给本队作品。', quota_used: '你的三票已全部用完。',
+    remaining: (n: number) => `还可投 ${n} 票`,
     receipt: '投票已记录。', already: '这张票已记录。', unavailable: '这款作品暂时无法投票。',
     loadError: '作品展区暂时无法加载。', voteError: '投票提交失败，请重试。', retry: '重试',
     cover: '封面', screenshot: '截图', gallery: '游戏图片',
-    results: '投票结果', game: '作品', playerCount: '玩家票', developerCount: '开发者票',
+    results: '投票结果', game: '作品', playerCount: '玩家票', developerCount: '选手票',
   },
   en: {
     title: 'Game Showcase', intro: 'Try the Game Jam entries and vote for the games you enjoy.',
     submit: 'Submit or manage a game', open: 'Voting is open', closed: 'Voting has ended', scheduled: 'Voting has not started',
-    hidden: 'Player and developer vote counts appear after voting closes.', opens: 'Opens', closes: 'Closes',
+    hidden: 'Player and participant vote counts appear after voting closes.', testNote: 'Test ballots are recorded separately.', opens: 'Opens', closes: 'Closes',
     galleryScheduled: 'The showcase has not opened yet.',
     loading: 'Loading entries…', empty: 'No public entries yet.', browse: 'Browse games',
     about: 'About the game', authors: 'By', download: 'Download game', sampleDownload: 'Download sample file',
-    noDownload: 'Download unavailable', vote: 'Vote for this game',
-    player: 'Cast player vote', developer: 'Cast developer vote',
-    sending: 'Submitting…', playerNote: 'Players can vote as guests. Participants choose the developer vote.',
+    noDownload: 'Download unavailable', vote: 'Vote for this game', votingTest: 'Test voting is open',
+    sending: 'Submitting…', signIn: 'Sign in to vote. Each account has three votes.',
+    own_work: 'Participants cannot vote for their own team’s game.', quota_used: 'You have used all three votes.',
+    remaining: (n: number) => `${n} vote${n === 1 ? '' : 's'} remaining`,
     receipt: 'Vote recorded.', already: 'This vote is already recorded.', unavailable: 'This entry is unavailable for voting.',
     loadError: 'The showcase could not load.', voteError: 'Your vote could not be submitted. Please try again.', retry: 'Retry',
     cover: 'Cover', screenshot: 'Screenshot', gallery: 'Game images',
-    results: 'Voting results', game: 'Game', playerCount: 'Player votes', developerCount: 'Developer votes',
+    results: 'Voting results', game: 'Game', playerCount: 'Player votes', developerCount: 'Participant votes',
   },
 } as const
 
 const route = useRoute()
 const router = useRouter()
 const { locale } = useI18n()
+const { user, promptAuth } = useAuth()
 const labels = computed(() => copy[locale.value])
 const showcase = ref<Showcase>()
 const loadFailed = ref(false)
 const selectedImage = ref(0)
 const pending = ref<string>()
-const notice = ref<{ project: string; message: 'receipt' | 'already' | 'unavailable' | 'voteError' | 'closed' | 'scheduled' }>()
-const voteKinds = ['player', 'developer'] as const
+const notice = ref<{ project: string; message: 'receipt' | 'already' | 'unavailable' | 'voteError' | 'closed' | 'scheduled' | 'own_work' | 'quota_used' }>()
 const pendingBallots = new Map<string, string>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let request = 0
@@ -72,12 +75,22 @@ const gallery = computed(() => {
 })
 const activeImage = computed(() => gallery.value[selectedImage.value] ?? gallery.value[0])
 const download = computed(() => showcaseUrl(project.value?.download_url ?? null))
+const isOwnWork = computed(() => !!project.value && showcase.value?.own_project_id === project.value.id)
 const resultRows = computed(() => {
   const entries = new Map(showcase.value?.projects.map(work => [work.id, work.title]))
   return (showcase.value?.results ?? []).map(result => ({ ...result, title: entries.get(result.project_id) }))
 })
 
 watch(() => project.value?.id, () => { selectedImage.value = 0 })
+watch(() => user.value?.id, () => {
+  pendingBallots.clear()
+  notice.value = undefined
+  if (showcase.value) {
+    showcase.value.remaining_votes = null
+    showcase.value.own_project_id = null
+  }
+  if (mounted) void refresh()
+})
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : 'en-GB', {
@@ -111,20 +124,26 @@ function choose(work: ShowcaseProject) {
   void router.replace({ query: { ...route.query, game: work.id } })
 }
 
-async function vote(projectId: string, kind: VoteKind) {
+async function vote(projectId: string) {
   if (showcase.value?.phase !== 'open' || pending.value) return
-  const key = `${projectId}:${kind}`
-  pending.value = key
+  const voter = user.value?.id
+  if (!voter && !isShowcaseDemo) {
+    promptAuth('login')
+    return
+  }
+  pending.value = projectId
   notice.value = undefined
   try {
     // Retrying an uncertain response resends the same ballot.
-    const ballotId = pendingBallots.get(key) ?? crypto.randomUUID()
-    pendingBallots.set(key, ballotId)
-    const status = await castVote(projectId, kind, ballotId)
-    pendingBallots.delete(key)
+    const ballotId = pendingBallots.get(projectId) ?? crypto.randomUUID()
+    pendingBallots.set(projectId, ballotId)
+    const { status, remaining } = await castVote(projectId, ballotId)
+    if (voter !== user.value?.id) return
+    pendingBallots.delete(projectId)
+    if (showcase.value) showcase.value.remaining_votes = remaining
     const message = status === 'recorded' ? 'receipt' : status === 'already_recorded' ? 'already' : status
     notice.value = { project: projectId, message }
-    if (status === 'closed' || status === 'scheduled' || status === 'unavailable') await refresh()
+    if (!isShowcaseDemo || status !== 'recorded') await refresh()
   } catch {
     notice.value = { project: projectId, message: 'voteError' }
   } finally {
@@ -156,10 +175,10 @@ onUnmounted(() => {
 
       <div v-if="showcase" class="voting-status" :data-phase="showcase.phase">
         <span class="status-dot" aria-hidden="true"></span>
-        <strong>{{ labels[showcase.phase] }}</strong>
+        <strong>{{ showcase.voting_test ? labels.votingTest : labels[showcase.phase] }}</strong>
         <span v-if="showcase.phase === 'scheduled' && showcase.opens_at">{{ labels.opens }} · {{ formatTime(showcase.opens_at) }} UTC+8</span>
         <span v-if="showcase.phase === 'open' && showcase.closes_at">{{ labels.closes }} · {{ formatTime(showcase.closes_at) }} UTC+8</span>
-        <span v-if="showcase.phase !== 'closed'" class="status-note">{{ labels.hidden }}</span>
+        <span v-if="showcase.phase !== 'closed'" class="status-note">{{ showcase.voting_test ? labels.testNote : labels.hidden }}</span>
         <a v-else-if="resultRows.length" class="result-link" href="#voting-results">{{ labels.results }} ↓</a>
       </div>
 
@@ -204,14 +223,15 @@ onUnmounted(() => {
             <p v-else class="minor-text">{{ labels.noDownload }}</p>
 
             <div v-if="showcase.phase === 'open'" class="work-voting">
-              <h3>{{ labels.vote }}</h3>
               <div class="vote-actions">
-                <button v-for="kind in voteKinds" :key="kind" type="button" :data-kind="kind"
-                  :disabled="!!pending" @click="vote(project.id, kind)">
-                  {{ labels[kind] }}<span v-if="pending === `${project.id}:${kind}`"> · {{ labels.sending }}</span>
+                <button type="button" :disabled="!!pending || isOwnWork || showcase.remaining_votes === 0" @click="vote(project.id)">
+                  {{ pending === project.id ? labels.sending : labels.vote }}
                 </button>
               </div>
-              <p class="minor-text">{{ labels.playerNote }}</p>
+              <p v-if="isOwnWork" class="minor-text">{{ labels.own_work }}</p>
+              <p v-else-if="showcase.remaining_votes === 0" class="minor-text">{{ labels.quota_used }}</p>
+              <p v-else-if="showcase.remaining_votes != null" class="minor-text">{{ labels.remaining(showcase.remaining_votes) }}</p>
+              <p v-else-if="!user && !isShowcaseDemo" class="minor-text">{{ labels.signIn }}</p>
             </div>
             <p v-if="notice?.project === project.id" class="vote-notice" role="status">{{ labels[notice.message] }}</p>
           </div>
