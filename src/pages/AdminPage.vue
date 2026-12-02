@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import ArchivedWorks from '../components/showcase/ArchivedWorks.vue'
 import { useAuth } from '../composables/useAuth'
 import { registrationOpen } from '../composables/useGameJam'
 import { supabase } from '../lib/supabase'
@@ -18,7 +19,7 @@ const adminError = ref('')
 const profiles = ref<any[]>([])
 const teams = ref<any[]>([])
 const loading = ref(false)
-const tab = ref<'users' | 'teams'>('users')
+const tab = ref<'users' | 'teams' | 'archivedWorks'>('users')
 const search = ref('')
 
 const hoveredDay = ref(-1)
@@ -508,7 +509,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
       </div>
 
       <!-- Tabs -->
-      <div class="flex gap-1 mb-6 border-b border-gray-800">
+      <div class="flex flex-wrap gap-1 mb-6 border-b border-gray-800">
         <button @click="tab = 'users'" class="px-6 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors"
           :class="tab === 'users' ? 'text-white border-amber-500' : 'text-gray-500 border-transparent hover:text-gray-300'">
           报名名单（{{ totalUsers }}）
@@ -516,6 +517,10 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
         <button @click="tab = 'teams'" class="px-6 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors"
           :class="tab === 'teams' ? 'text-white border-amber-500' : 'text-gray-500 border-transparent hover:text-gray-300'">
           队伍（{{ totalTeams }}）
+        </button>
+        <button @click="tab = 'archivedWorks'" class="px-6 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors"
+          :class="tab === 'archivedWorks' ? 'text-white border-amber-500' : 'text-gray-500 border-transparent hover:text-gray-300'">
+          已下架作品
         </button>
       </div>
 
@@ -634,6 +639,7 @@ watch(() => user.value?.id, async (id, _, onCleanup) => {
           </table>
         </div>
       </div>
+      <ArchivedWorks v-if="tab === 'archivedWorks'" :key="user?.id" />
     </div>
 
     <!-- Edit User Modal -->

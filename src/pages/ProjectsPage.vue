@@ -2,15 +2,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProjectImage from '../components/showcase/ProjectImage.vue'
-import { useAuth } from '../composables/useAuth'
 import { useI18n } from '../composables/useI18n'
 import { isShowcaseDemo } from '../lib/supabase'
-import { castVote, loadMyWork, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject, type VoteKind } from '../lib/showcase'
+import { castVote, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject, type VoteKind } from '../lib/showcase'
 
 const copy = {
   zh: {
     title: '作品展区', intro: '试玩 Game Jam 参赛作品，为你喜欢的游戏投一票。',
-    submit: '提交或管理作品', edit: '修改作品', open: '投票进行中', closed: '投票已结束', scheduled: '投票尚未开始',
+    submit: '提交或管理作品', open: '投票进行中', closed: '投票已结束', scheduled: '投票尚未开始',
     hidden: '投票截止后分别公布玩家票与开发者票。', opens: '开始时间', closes: '截止时间',
     galleryScheduled: '作品展区尚未开放。',
     loading: '正在加载作品…', empty: '暂时没有公开作品。', browse: '浏览作品',
@@ -25,7 +24,7 @@ const copy = {
   },
   en: {
     title: 'Game Showcase', intro: 'Try the Game Jam entries and vote for the games you enjoy.',
-    submit: 'Submit or manage a game', edit: 'Edit game', open: 'Voting is open', closed: 'Voting has ended', scheduled: 'Voting has not started',
+    submit: 'Submit or manage a game', open: 'Voting is open', closed: 'Voting has ended', scheduled: 'Voting has not started',
     hidden: 'Player and developer vote counts appear after voting closes.', opens: 'Opens', closes: 'Closes',
     galleryScheduled: 'The showcase has not opened yet.',
     loading: 'Loading entries…', empty: 'No public entries yet.', browse: 'Browse games',
@@ -43,10 +42,8 @@ const copy = {
 const route = useRoute()
 const router = useRouter()
 const { locale } = useI18n()
-const { user } = useAuth()
 const labels = computed(() => copy[locale.value])
 const showcase = ref<Showcase>()
-const myWorkId = ref<string>()
 const loadFailed = ref(false)
 const selectedImage = ref(0)
 const pending = ref<string>()
@@ -81,19 +78,6 @@ const resultRows = computed(() => {
 })
 
 watch(() => project.value?.id, () => { selectedImage.value = 0 })
-
-watch([() => user.value?.teamId, () => user.value?.id], async ([teamId], _, onCleanup) => {
-  myWorkId.value = undefined
-  if (isShowcaseDemo || !teamId) return
-  let current = true
-  onCleanup(() => { current = false })
-  try {
-    const work = await loadMyWork(teamId)
-    if (current) myWorkId.value = work?.id
-  } catch {
-    // The main submission and management link remains available.
-  }
-}, { immediate: true })
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat(locale.value === 'zh' ? 'zh-CN' : 'en-GB', {
@@ -218,7 +202,6 @@ onUnmounted(() => {
               {{ isShowcaseDemo ? labels.sampleDownload : labels.download }}
             </a>
             <p v-else class="minor-text">{{ labels.noDownload }}</p>
-            <RouterLink v-if="project.id === myWorkId" to="/submit" class="ms-3 text-action">{{ labels.edit }}</RouterLink>
 
             <div v-if="showcase.phase === 'open'" class="work-voting">
               <h3>{{ labels.vote }}</h3>

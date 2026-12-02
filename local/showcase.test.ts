@@ -159,7 +159,15 @@ test('captains can edit displayed works after submissions close and withdraw the
     const captain = randomUUID()
     const team = randomUUID()
     const other = randomUUID()
+    const admin = randomUUID()
     const image = `${team}/${randomUUID()}.png`
+    const adminMigration = await readFile(new URL('../supabase/migrations/20261201_01_game_jam.sql', import.meta.url), 'utf8')
+    await db.exec('create table auth.users (id uuid primary key)')
+    await db.exec(adminMigration.slice(adminMigration.indexOf('CREATE TABLE public.game_jam_admins'),
+      adminMigration.indexOf('CREATE TABLE public.game_jam_schedule')))
+    await db.query('insert into auth.users values ($1)', [admin])
+    await db.query('insert into public.game_jam_admins values ($1)', [admin])
+    await db.exec(await readFile(new URL('../supabase/migrations/20261202_work_archive.sql', import.meta.url), 'utf8'))
     await db.query('insert into public.teams values ($1, $2, $3)', [team, '测试队', captain])
     await db.exec('update game_jam_showcase.settings set gallery_opens_at = null, opens_at = null, closes_at = null')
 
@@ -178,6 +186,9 @@ test('captains can edit displayed works after submissions close and withdraw the
       asMember(user, 'select public.withdraw_game_jam_work($1, $2) as value', [team, project])
     const canUpload = () =>
       asMember<boolean>(captain, 'select public.can_upload_game_jam_work_image($1) as value', [image])
+    const archive = (user: string, id: string) =>
+      asMember<{ title: string; team_name: string; player_votes: number | null; developer_votes: number | null } | null>(
+        user, 'select (select to_jsonb(w) from public.list_archived_game_jam_works() w where w.id = $1) as value', [id])
 
     const project = await save('初稿', null)
     await assert.rejects(save('旧提交表单', null), { detail: 'work_changed' })
@@ -191,7 +202,9 @@ test('captains can edit displayed works after submissions close and withdraw the
     assert.equal(await save('修改后的作品', project), project)
     assert.equal(await canUpload(), true)
     assert.ok((await getShowcase(db)).projects.some(work => work.id === project))
+    assert.equal(await archive(admin, project), null)
     assert.equal(await asGuest(db, "select public.cast_game_jam_vote($1, 'player', $2) as value", [project, randomUUID()]), 'recorded')
+    assert.equal(await asGuest(db, "select public.cast_game_jam_vote($1, 'developer', $2) as value", [project, randomUUID()]), 'recorded')
 
     await withdraw(captain, project)
     assert.equal(await asMember(captain, 'select public.get_my_game_jam_work($1) as value', [team]), null)
@@ -199,7 +212,19 @@ test('captains can edit displayed works after submissions close and withdraw the
     assert.ok(!(await getShowcase(db)).projects.some(work => work.id === project))
     assert.equal(await asGuest(db, "select public.cast_game_jam_vote($1, 'player', $2) as value", [project, randomUUID()]), 'unavailable')
     const ballots = await db.query<{ count: number }>('select count(*)::int as count from game_jam_showcase.votes where project_id = $1', [project])
-    assert.equal(ballots.rows[0].count, 1)
+    assert.equal(ballots.rows[0].count, 2)
+    await assert.rejects(archive(captain, project), { code: '42501' })
+    await assert.rejects(asGuest(db, 'select count(*) as value from public.list_archived_game_jam_works()'), { code: '42501' })
+    const hidden = await archive(admin, project)
+    assert.equal(hidden?.title, '修改后的作品')
+    assert.equal(hidden?.team_name, '测试队')
+    assert.equal(hidden?.player_votes, null)
+    assert.equal(hidden?.developer_votes, null)
+    await db.exec("update game_jam_showcase.settings set closes_at = now() - interval '1 second'")
+    const archived = await archive(admin, project)
+    assert.equal(archived?.player_votes, 1)
+    assert.equal(archived?.developer_votes, 1)
+    assert.ok(!(await getShowcase(db)).results?.some(work => work.project_id === project))
     await assert.rejects(save('其他页面的旧编辑', project), { detail: 'work_changed' })
     await assert.rejects(save('截止后重新提交', null), { detail: 'submissions_closed' })
 
