@@ -4,11 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
 import { copyFileSync } from 'fs'
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   base: process.env.GHPAGES ? '/' : '/',
-  preview: mode === 'snapshot'
-    ? { headers: { 'Content-Security-Policy': "connect-src 'self'" } }
-    : undefined,
   plugins: [
     vue(),
     tailwindcss(),
@@ -19,4 +16,4 @@ export default defineConfig(({ mode }) => ({
       },
     },
   ],
-}))
+})

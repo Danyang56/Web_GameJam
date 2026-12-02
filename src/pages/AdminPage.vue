@@ -1,39 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useAuth } from '../composables/useAuth'
+import { registrationOpen } from '../composables/useGameJam'
 import { supabase } from '../lib/supabase'
 import QRCode from 'qrcode'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
 
 function userAvatar(p: any): string {
   if (p.avatar) return p.avatar
   if (p.github_id) return `https://avatars.githubusercontent.com/${p.github_id.replace(/^@/, '')}`
-  return `https://ui-avatars.com/api/?name=${encodeURIComponent(p.name || '?')}&background=333&color=fff&size=64`
+  return '/default-avatar.svg'
 }
 
-const authed = ref(sessionStorage.getItem('admin_authed') === '1')
-const passInput = ref('')
-const passError = ref('')
-
-async function sha256hex(str: string): Promise<string> {
-  const buf = new TextEncoder().encode(str)
-  const hash = await crypto.subtle.digest('SHA-256', buf)
-  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
-}
-
-async function tryAuth() {
-  passError.value = ''
-  const inputHash = await sha256hex(passInput.value)
-  const { data } = await supabase.from('admin_config').select('value').eq('key', 'admin_pass_hash').single()
-  if (data && data.value === inputHash) {
-    sessionStorage.setItem('admin_authed', '1')
-    authed.value = true
-    loadData(); loadAnnouncement(); loadSubmissions(); loadCodes()
-  } else {
-    passError.value = 'Wrong password'
-  }
-}
-
+const { user, isLoggedIn, promptAuth } = useAuth()
+const authed = ref(false)
+const adminError = ref('')
 // Data
 const profiles = ref<any[]>([])
 const teams = ref<any[]>([])
@@ -92,20 +72,6 @@ async function reactivateAnnouncement(id: string) {
   await loadAnnouncement()
 }
 
-// Submissions
-const submissions = ref<any[]>([])
-async function loadSubmissions() {
-  const { data } = await supabase.from('submissions').select('*')
-  submissions.value = data || []
-}
-
-// Passwords are stored as hashes in admin_config table — no hardcoded values
-const passwords = {
-  admin: '(see admin_config table)',
-  export: '(see admin_config table)',
-  checkin: '(see admin_config table)',
-}
-
 async function loadData() {
   loading.value = true
   const [{ data: p }, { data: t }] = await Promise.all([
@@ -128,11 +94,6 @@ const confirmedPending = computed(() => profiles.value.filter(p => !p.confirmed_
 const noTeam = computed(() => profiles.value.filter(p => !p.team_id).length)
 const inTeam = computed(() => profiles.value.filter(p => p.team_id).length)
 const lookingForTeam = computed(() => profiles.value.filter(p => p.looking_for_team && !p.team_id).length)
-const fullTeams = computed(() => teams.value.filter(t => {
-  const members = profiles.value.filter(p => p.team_id === t.id).length
-  return members >= (t.max_size || 3)
-}).length)
-const openTeams = computed(() => totalTeams.value - fullTeams.value)
 const modelStats = computed(() => {
   const stats: Record<string, number> = {}
   teams.value.forEach(t => { if (t.model && t.model in stats) stats[t.model]++ })
@@ -248,7 +209,8 @@ async function toggleCheckIn(user: any) {
 
 async function toggleApproved(user: any) {
   const newVal = !user.approved
-  await supabase.from('profiles').update({ approved: newVal }).eq('id', user.id)
+  const { error } = await supabase.from('profiles').update({ approved: newVal }).eq('id', user.id)
+  if (error) { alert('更新报名状态失败：' + error.message); return }
   user.approved = newVal
 }
 
@@ -256,21 +218,28 @@ const showExportMenu = ref(false)
 
 function downloadBackup(format: string) {
   showExportMenu.value = false
-  const date = new Date().toISOString().slice(0, 10)
+  const date = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
   if (format === 'json') {
     const data = { profiles: profiles.value, teams: teams.value, exported_at: new Date().toISOString() }
     downloadFile(JSON.stringify(data, null, 2), `hackathon-backup-${date}.json`, 'application/json')
   } else if (format === 'csv') {
     const teamMap = Object.fromEntries(teams.value.map((t: any) => [t.id, t]))
-    const header = ['Name','Email','Role','GitHub','Team','Model','Discord','Telegram','Checked In','Approved','Registered']
-    const rows = profiles.value.map((p: any) => {
-      const t = teamMap[p.team_id] || {}
-      return [p.name, p.email||'', p.role||'', p.github_id||'', t.name||'', t.model||'', p.discord||'', p.telegram||'', p.checked_in?'Yes':'No', p.approved?'Yes':'No', (p.created_at||'').slice(0,10)]
+    const header = ['姓名', '报名邮箱', '分工', '队伍', '队内身份', '队长联系方式', '已审核', '报名时间（北京时间）']
+    const rows = profiles.value.map(p => {
+      const team = teamMap[p.team_id]
+      return [
+        p.name, p.email, p.role, team?.name, team ? (team.leader_id === p.id ? '队长' : '队员') : '',
+        team?.leader_id === p.id ? team.contact_email : '',
+        p.approved ? '是' : '否',
+        p.created_at ? new Date(p.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '',
+      ]
     })
-    const csv = [header, ...rows].map(r => r.map((c: string) => `"${(c||'').replace(/"/g,'""')}"`).join(',')).join('\n')
-    downloadFile(csv, `hackathon-roster-${date}.csv`, 'text/csv')
-  } else if (format === 'pdf') {
-    exportPDF(date)
+    const csv = [header, ...rows].map(row => row.map(value => {
+      const text = String(value ?? '')
+      const safe = /^[\s]*[=+@-]/.test(text) ? "'" + text : text
+      return '"' + safe.replaceAll('"', '""') + '"'
+    }).join(',')).join('\r\n')
+    downloadFile('\ufeff' + csv, `game-jam-2026-报名名单-${date}.csv`, 'text/csv;charset=utf-8')
   }
 }
 
@@ -280,24 +249,6 @@ function downloadFile(content: string, filename: string, type: string) {
   const a = document.createElement('a')
   a.href = url; a.download = filename; a.click()
   URL.revokeObjectURL(url)
-}
-
-function exportPDF(date: string) {
-  const doc = new jsPDF({ orientation: 'landscape' })
-  doc.setFontSize(16)
-  doc.text('Hackathon — Participant Roster', 14, 15)
-  doc.setFontSize(9)
-  doc.setTextColor(128)
-  doc.text(`${profiles.value.length} participants · ${teams.value.length} teams · Exported ${date}`, 14, 22)
-
-  const teamMap = Object.fromEntries(teams.value.map((t: any) => [t.id, t]))
-  const head = [['#', 'Name', 'Email', 'Role', 'GitHub', 'Team', 'Model', 'Checked In', 'Approved', 'Registered']]
-  const body = profiles.value.map((p: any, i: number) => {
-    const t = teamMap[p.team_id] || {}
-    return [i+1, p.name||'', p.email||'—', p.role||'—', p.github_id||'—', t.name||'—', t.model||'—', p.checked_in?'Yes':'No', p.approved?'Yes':'No', (p.created_at||'').slice(0,10)]
-  })
-  autoTable(doc, { head, body, startY: 28, styles: { fontSize: 7, cellPadding: 2 }, headStyles: { fillColor: [26, 26, 46] } })
-  doc.save(`hackathon-roster-${date}.pdf`)
 }
 
 function openEdit(user: any) {
@@ -317,54 +268,20 @@ function openEdit(user: any) {
 
 async function saveEdit() {
   if (!editingUser.value) return
-  await supabase.from('profiles').update(editFields.value).eq('id', editingUser.value.id)
+  const { error } = await supabase.from('profiles').update(editFields.value).eq('id', editingUser.value.id)
+  if (error) { alert('保存失败：' + error.message); return }
   Object.assign(editingUser.value, editFields.value)
   editingUser.value = null
 }
 
 // Redeem codes
 const redeemCodes = ref<any[]>([])
-const importModel = ref('MiniMax')
-const importText = ref('')
 
 async function loadCodes() {
   const { data, error } = await supabase.from('redeem_codes').select('*').order('created_at')
   if (error) console.error('[loadCodes]', error)
   redeemCodes.value = data || []
   console.log('[loadCodes]', redeemCodes.value.length, 'codes loaded')
-}
-
-const codeStats = computed(() => {
-  const s: Record<string, { total: number; available: number; assigned: number; used: number }> = {}
-  for (const c of redeemCodes.value) {
-    if (!s[c.model]) s[c.model] = { total: 0, available: 0, assigned: 0, used: 0 }
-    s[c.model].total++
-    s[c.model][c.status as 'available' | 'assigned' | 'used']++
-  }
-  return s
-})
-
-async function importCodes() {
-  const codes = importText.value.split('\n').map((c: string) => c.trim()).filter(Boolean)
-  if (!codes.length) return
-  const rows = codes.map(code => ({ code, model: importModel.value }))
-  await supabase.from('redeem_codes').insert(rows)
-  importText.value = ''
-  await loadCodes()
-}
-
-async function autoAssignCodes() {
-  const checkedInUsers = profiles.value.filter((p: any) => p.checked_in && p.team_id)
-  for (const p of checkedInUsers) {
-    const team = teams.value.find((t: any) => t.id === p.team_id)
-    if (!team || !['MiniMax', 'Kimi'].includes(team.model)) continue
-    const alreadyHas = redeemCodes.value.find((c: any) => c.assigned_to === p.id && c.status === 'assigned')
-    if (alreadyHas) continue
-    const available = redeemCodes.value.find((c: any) => c.model === team.model && c.status === 'available')
-    if (!available) continue
-    await supabase.from('redeem_codes').update({ status: 'assigned', assigned_to: p.id, assigned_at: new Date().toISOString() }).eq('id', available.id)
-  }
-  await loadCodes()
 }
 
 async function manualAssign(userId: string, model: string) {
@@ -389,59 +306,55 @@ function getUserCode(userId: string) {
 // kickUser removed — use Supabase Dashboard for deletions
 
 async function dissolveTeam(team: any) {
-  if (!confirm(`Dissolve team "${team.name}"? Members will become teamless.`)) return
-  // Clear team_id for all members
-  const members = profiles.value.filter(p => p.team_id === team.id)
-  for (const m of members) {
-    await supabase.from('profiles').update({ team_id: null }).eq('id', m.id)
-    m.team_id = null
-  }
-  await supabase.from('teams').delete().eq('id', team.id)
-  teams.value = teams.value.filter(t => t.id !== team.id)
+  if (!confirm(`确认解散「${team.name}」？所有成员会自动退出。`)) return
+  // The foreign key clears all member profiles in the same transaction.
+  const { error } = await supabase.from('teams').delete().eq('id', team.id)
+  if (error) { alert('解散队伍失败：' + error.message); return }
+  await loadData()
 }
 
-onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmissions(); loadCodes() } })
+watch(() => user.value?.id, async (id, _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  authed.value = false
+  profiles.value = []
+  teams.value = []
+  if (!id) return
+  const { data, error } = await supabase.rpc('is_game_jam_admin')
+  if (!current) return
+  adminError.value = error ? '无法确认管理员权限，请刷新后重试。' : ''
+  authed.value = data === true
+  if (authed.value) {
+    void loadData()
+    void loadAnnouncement()
+  }
+}, { immediate: true })
 </script>
 
 <template>
   <div class="min-h-screen bg-gray-950 text-gray-200 pt-20 pb-16">
     <!-- Auth gate -->
     <div v-if="!authed" class="max-w-sm mx-auto px-6 pt-20">
-      <h1 class="text-2xl font-bold text-white mb-6 text-center">Admin Access</h1>
-      <form @submit.prevent="tryAuth" class="space-y-4">
-        <input v-model="passInput" type="password" placeholder="Enter admin password" autofocus
-          class="w-full px-4 py-3 bg-gray-900 border border-gray-700 text-white placeholder-gray-500 focus:border-amber-500 focus:outline-none" />
-        <p v-if="passError" class="text-red-400 text-sm">{{ passError }}</p>
-        <button type="submit" class="w-full py-3 bg-amber-600 text-black font-semibold hover:bg-amber-500 transition-colors">Enter</button>
-      </form>
+      <h1 class="text-2xl font-bold text-white mb-6 text-center">活动管理后台</h1>
+      <p v-if="adminError" role="alert" class="text-red-300 text-sm">{{ adminError }}</p>
+      <button v-if="!isLoggedIn" type="button" @click="promptAuth('login')" class="w-full py-3 bg-amber-600 text-black font-semibold">登录管理员账号</button>
+      <p v-else class="text-center text-sm text-gray-300">当前账号尚未获得管理员权限。</p>
     </div>
 
     <!-- Admin panel -->
     <div v-else class="max-w-7xl mx-auto px-6">
-      <div class="flex flex-wrap items-center gap-2 mb-6 p-3 bg-gray-900 border border-gray-800">
-        <span class="text-xs text-gray-500">Links:</span>
-        <a href="/admin" class="text-xs px-2 py-1 bg-gray-800 text-amber-400 border border-gray-700">Admin</a>
-        <a href="/export" class="text-xs px-2 py-1 bg-gray-800 text-gray-400 border border-gray-700 hover:text-white transition-colors">Export</a>
-        <a href="/checkin" class="text-xs px-2 py-1 bg-gray-800 text-gray-400 border border-gray-700 hover:text-white transition-colors">Check-in</a>
-        <a href="/projects" class="text-xs px-2 py-1 bg-gray-800 text-gray-400 border border-gray-700 hover:text-white transition-colors">Projects</a>
-        <span class="text-gray-700 mx-1">|</span>
-        <span class="text-[10px] text-gray-600">admin: <span class="text-gray-400 font-mono select-all">{{ passwords.admin }}</span></span>
-        <span class="text-[10px] text-gray-600">export: <span class="text-gray-400 font-mono select-all">{{ passwords.export }}</span></span>
-        <span class="text-[10px] text-gray-600">checkin: <span class="text-gray-400 font-mono select-all">{{ passwords.checkin }}</span></span>
-      </div>
-      <div class="flex items-center justify-between mb-8">
-        <h1 class="text-2xl font-bold text-white">Hackathon Admin</h1>
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
+        <h1 class="text-2xl font-bold text-white">2026 Game Jam 管理后台</h1>
         <div class="flex gap-2">
           <div class="relative">
-            <button @click="showExportMenu = !showExportMenu" class="px-4 py-2 text-sm bg-gray-800 border border-gray-700 hover:bg-gray-700 transition-colors">Export ▾</button>
+            <button @click="showExportMenu = !showExportMenu" class="px-4 py-2 text-sm bg-gray-800 border border-gray-700 hover:bg-gray-700 transition-colors">导出 ▾</button>
             <div v-if="showExportMenu" class="absolute right-0 top-full mt-1 w-36 bg-gray-800 border border-gray-700 shadow-lg z-10">
               <button @click="downloadBackup('json')" class="w-full px-4 py-2 text-sm text-left hover:bg-gray-700">JSON</button>
               <button @click="downloadBackup('csv')" class="w-full px-4 py-2 text-sm text-left hover:bg-gray-700">CSV</button>
-              <button @click="downloadBackup('pdf')" class="w-full px-4 py-2 text-sm text-left hover:bg-gray-700">PDF</button>
             </div>
           </div>
           <button @click="loadData" :disabled="loading" class="px-4 py-2 text-sm bg-gray-800 border border-gray-700 hover:bg-gray-700 transition-colors">
-            {{ loading ? 'Loading...' : 'Refresh' }}
+            {{ loading ? '加载中…' : '刷新' }}
           </button>
         </div>
       </div>
@@ -450,13 +363,12 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-white">{{ totalUsers }}</p>
-          <p class="text-xs text-gray-500 uppercase">Registered</p>
+          <p class="text-xs text-gray-500 uppercase">报名时间</p>
           <p class="text-[10px] text-gray-600 mt-1">+{{ recentSignups }} in last 24h</p>
         </div>
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-white">{{ totalTeams }}</p>
-          <p class="text-xs text-gray-500 uppercase">Teams</p>
-          <p class="text-[10px] text-gray-600 mt-1">{{ fullTeams }} full · {{ openTeams }} open</p>
+          <p class="text-xs text-gray-500 uppercase">队伍</p>
         </div>
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-green-400">{{ checkedIn }}</p>
@@ -465,7 +377,7 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
         </div>
         <div class="bg-gray-900 border border-gray-800 p-4">
           <p class="text-3xl font-bold text-blue-400">{{ approved }}</p>
-          <p class="text-xs text-gray-500 uppercase">Approved</p>
+          <p class="text-xs text-gray-500 uppercase">已审核</p>
           <p class="text-[10px] text-gray-600 mt-1">{{ totalUsers - approved }} pending</p>
         </div>
         <div class="bg-gray-900 border border-gray-800 p-4">
@@ -477,7 +389,7 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
 
       <!-- Announcement Editor -->
       <div class="mb-8 p-4 bg-gray-900 border border-amber-500/30">
-        <p class="text-xs text-amber-400 uppercase tracking-wider mb-2 font-bold">Live Announcement Banner</p>
+        <p class="text-xs text-amber-400 uppercase tracking-wider mb-2 font-bold">活动公告</p>
         <div class="flex gap-2 mb-3">
           <input v-model="announcementText" type="text" placeholder="Type new announcement..."
             class="flex-1 px-3 py-2 bg-gray-800 border border-gray-700 text-white text-sm focus:border-amber-500 focus:outline-none" />
@@ -499,75 +411,6 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
             <span class="text-[10px] text-gray-600 shrink-0">{{ new Date(a.created_at).toLocaleString() }}</span>
           </button>
         </div>
-      </div>
-
-      <!-- Submissions -->
-      <div v-if="submissions.length" class="mb-8 p-4 bg-gray-900 border border-gray-800">
-        <p class="text-xs text-gray-500 uppercase tracking-wider mb-3 font-bold">Submissions ({{ submissions.length }})</p>
-        <div v-for="s in submissions" :key="s.id" class="flex items-center justify-between py-2 border-b border-gray-800/50 last:border-0">
-          <div>
-            <p class="text-sm font-semibold">{{ teams.find(t => t.id === s.team_id)?.name || s.team_id }}</p>
-            <a :href="s.github_url" target="_blank" class="text-xs text-blue-400 hover:underline">{{ s.github_url }}</a>
-          </div>
-          <span class="text-[10px] text-gray-600">{{ new Date(s.submitted_at).toLocaleString() }}</span>
-        </div>
-      </div>
-
-      <!-- Redeem Codes -->
-      <div class="mb-8 p-4 bg-gray-900 border border-gray-800">
-        <div class="flex items-center justify-between mb-4">
-          <p class="text-xs text-gray-500 uppercase tracking-wider font-bold">Redeem Codes</p>
-          <button @click="autoAssignCodes" class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-xs font-bold uppercase tracking-widest">Auto-assign All</button>
-        </div>
-
-        <!-- Code stats -->
-        <div class="flex gap-4 mb-4">
-          <div v-for="(s, model) in codeStats" :key="model" class="text-xs">
-            <span class="text-white font-bold">{{ model }}</span>:
-            <span class="text-emerald-400">{{ s.available }} free</span> /
-            <span class="text-blue-400">{{ s.assigned }} assigned</span> /
-            <span class="text-gray-500">{{ s.used }} used</span>
-          </div>
-        </div>
-
-        <!-- Import -->
-        <div class="flex gap-2 mb-4">
-          <select v-model="importModel" class="px-2 py-1 bg-gray-800 border border-gray-700 text-white text-xs">
-            <option>MiniMax</option>
-            <option>Kimi</option>
-          </select>
-          <textarea v-model="importText" rows="2" placeholder="Paste codes, one per line..."
-            class="flex-1 px-2 py-1 bg-gray-800 border border-gray-700 text-white text-xs focus:border-amber-500 focus:outline-none"></textarea>
-          <button @click="importCodes" :disabled="!importText.trim()" class="px-3 py-1 bg-gray-700 hover:bg-gray-600 text-xs font-bold uppercase disabled:opacity-50">Import</button>
-        </div>
-
-        <!-- Full code list -->
-        <details class="mt-4">
-          <summary class="text-xs text-gray-500 cursor-pointer hover:text-gray-300">View all codes ({{ redeemCodes.length }})</summary>
-          <div class="mt-2 max-h-64 overflow-y-auto">
-            <table class="w-full text-xs">
-              <thead>
-                <tr class="text-gray-600 uppercase border-b border-gray-800">
-                  <th class="py-1 px-2 text-left">Code</th>
-                  <th class="py-1 px-2 text-left">Model</th>
-                  <th class="py-1 px-2 text-left">Status</th>
-                  <th class="py-1 px-2 text-left">Assigned To</th>
-                  <th class="py-1 px-2 text-left">Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="c in redeemCodes" :key="c.id" class="border-b border-gray-800/30"
-                  :class="c.status === 'assigned' ? 'text-blue-400' : c.status === 'used' ? 'text-gray-600 line-through' : 'text-emerald-400'">
-                  <td class="py-1 px-2 font-mono">{{ c.code }}</td>
-                  <td class="py-1 px-2">{{ c.model }}</td>
-                  <td class="py-1 px-2">{{ c.status }}</td>
-                  <td class="py-1 px-2">{{ c.assigned_to ? (profiles.find((p: any) => p.id === c.assigned_to)?.name || c.assigned_to) : '—' }}</td>
-                  <td class="py-1 px-2 text-gray-600">{{ c.assigned_at ? new Date(c.assigned_at).toLocaleString() : '—' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </details>
       </div>
 
       <!-- Stats Row 2: Breakdown -->
@@ -668,11 +511,11 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
       <div class="flex gap-1 mb-6 border-b border-gray-800">
         <button @click="tab = 'users'" class="px-6 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors"
           :class="tab === 'users' ? 'text-white border-amber-500' : 'text-gray-500 border-transparent hover:text-gray-300'">
-          Users ({{ totalUsers }})
+          报名名单（{{ totalUsers }}）
         </button>
         <button @click="tab = 'teams'" class="px-6 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors"
           :class="tab === 'teams' ? 'text-white border-amber-500' : 'text-gray-500 border-transparent hover:text-gray-300'">
-          Teams ({{ totalTeams }})
+          队伍（{{ totalTeams }}）
         </button>
       </div>
 
@@ -685,15 +528,15 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left text-xs text-gray-500 uppercase border-b border-gray-800">
-                <th class="py-3 px-3">User</th>
-                <th class="py-3 px-3">Email</th>
-                <th class="py-3 px-3">Role</th>
-                <th class="py-3 px-3">Team</th>
-                <th class="py-3 px-3 text-center">Approved</th>
+                <th class="py-3 px-3">参赛者</th>
+                <th class="py-3 px-3">邮箱</th>
+                <th class="py-3 px-3">分工</th>
+                <th class="py-3 px-3">队伍</th>
+                <th class="py-3 px-3 text-center">已审核</th>
                 <th class="py-3 px-3 text-center">Check-in</th>
                 <th class="py-3 px-3 text-center">RSVP</th>
-                <th class="py-3 px-3">Registered</th>
-                <th class="py-3 px-3">Actions</th>
+                <th class="py-3 px-3">报名时间</th>
+                <th class="py-3 px-3">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -710,7 +553,7 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
                 <td class="py-3 px-3 text-gray-400">{{ p.role || '—' }}</td>
                 <td class="py-3 px-3 text-gray-400">{{ getTeamName(p.team_id) }}</td>
                 <td class="py-3 px-3 text-center">
-                  <button @click="toggleApproved(p)" class="w-6 h-6 border-2 rounded inline-flex items-center justify-center transition-colors"
+                  <button @click="toggleApproved(p)" :aria-label="p.approved ? '取消审核' : '标记已审核'" class="w-6 h-6 border-2 rounded inline-flex items-center justify-center transition-colors"
                     :class="p.approved ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-600 hover:border-blue-500'">
                     <svg v-if="p.approved" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
                   </button>
@@ -726,11 +569,11 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
                   <span v-else-if="p.confirmed_attendance === 'no'" class="text-red-400 text-xs font-bold">NO</span>
                   <span v-else class="text-gray-600 text-xs">—</span>
                 </td>
-                <td class="py-3 px-3 text-gray-500 text-xs">{{ new Date(p.created_at).toLocaleDateString() }}</td>
+                <td class="py-3 px-3 text-gray-500 text-xs">{{ new Date(p.created_at).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}</td>
                 <td class="py-3 px-3">
                   <div class="flex gap-2 items-center">
                     <button @click="showQr(p)" class="text-xs text-amber-400 hover:text-amber-300">QR</button>
-                    <button @click="openEdit(p)" class="text-xs text-blue-400 hover:text-blue-300">Edit</button>
+                    <button @click="openEdit(p)" class="text-xs text-blue-400 hover:text-blue-300">编辑</button>
                     <template v-if="p.checked_in && p.team_id && ['MiniMax','Kimi'].includes(teams.find((t: any) => t.id === p.team_id)?.model)">
                       <template v-if="getUserCode(p.id)">
                         <code class="text-[10px] text-emerald-400 font-mono">{{ getUserCode(p.id).code }}</code>
@@ -752,13 +595,13 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left text-xs text-gray-500 uppercase border-b border-gray-800">
-                <th class="py-3 px-3">Team</th>
-                <th class="py-3 px-3">Leader</th>
-                <th class="py-3 px-3">Members</th>
+                <th class="py-3 px-3">队伍</th>
+                <th class="py-3 px-3">队长</th>
+                <th class="py-3 px-3">成员</th>
                 <th class="py-3 px-3">Model</th>
                 <th class="py-3 px-3">Themes</th>
                 <th class="py-3 px-3">Status</th>
-                <th class="py-3 px-3">Actions</th>
+                <th class="py-3 px-3">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -770,7 +613,7 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
                   </div>
                 </td>
                 <td class="py-3 px-3 text-gray-400">{{ getLeaderName(t.id) }}</td>
-                <td class="py-3 px-3 text-gray-400">{{ getTeamMembers(t.id).length }} / {{ t.max_size || 3 }}</td>
+                <td class="py-3 px-3 text-gray-400">{{ getTeamMembers(t.id).length }} 人</td>
                 <td class="py-3 px-3 text-gray-400">{{ t.model || '—' }}</td>
                 <td class="py-3 px-3">
                   <div class="flex flex-wrap gap-1">
@@ -778,12 +621,12 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
                   </div>
                 </td>
                 <td class="py-3 px-3">
-                  <span :class="t.locked ? 'text-red-400' : 'text-green-400'" class="text-xs font-semibold">{{ t.locked ? 'Locked' : 'Open' }}</span>
+                  <span :class="registrationOpen ? 'text-green-400' : 'text-gray-400'" class="text-xs font-semibold">{{ registrationOpen ? '招募中' : '招募未开放' }}</span>
                 </td>
                 <td class="py-3 px-3">
                   <div class="flex gap-2">
                     <button @click="viewingTeam = t" class="text-xs text-blue-400 hover:text-blue-300">View</button>
-                    <button @click="dissolveTeam(t)" class="text-xs text-red-400 hover:text-red-300">Dissolve</button>
+                    <button @click="dissolveTeam(t)" class="text-xs text-red-400 hover:text-red-300">解散</button>
                   </div>
                 </td>
               </tr>
@@ -806,11 +649,11 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
                 <input v-model="editFields.name" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 text-white text-sm focus:border-amber-500 focus:outline-none" />
               </div>
               <div>
-                <label class="block text-xs text-gray-500 mb-1">Email</label>
+                <label class="block text-xs text-gray-500 mb-1">邮箱</label>
                 <input v-model="editFields.email" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 text-white text-sm focus:border-amber-500 focus:outline-none" />
               </div>
               <div>
-                <label class="block text-xs text-gray-500 mb-1">Role</label>
+                <label class="block text-xs text-gray-500 mb-1">分工</label>
                 <input v-model="editFields.role" class="w-full px-3 py-2 bg-gray-800 border border-gray-700 text-white text-sm focus:border-amber-500 focus:outline-none" />
               </div>
               <div>
@@ -873,7 +716,8 @@ onMounted(() => { if (authed.value) { loadData(); loadAnnouncement(); loadSubmis
             </div>
             <div class="grid grid-cols-2 gap-3 text-xs text-gray-400">
               <p><span class="text-gray-600">Model:</span> {{ viewingTeam.model || '—' }}</p>
-              <p><span class="text-gray-600">Status:</span> {{ viewingTeam.locked ? 'Locked' : 'Open' }}</p>
+              <p><span class="text-gray-600">组队状态</span> {{ registrationOpen ? '招募中' : '招募未开放' }}</p>
+              <p v-if="viewingTeam.contact_email">队长联系方式 · {{ viewingTeam.contact_email }}</p>
               <p v-if="viewingTeam.github_repo"><span class="text-gray-600">Repo:</span> <a :href="viewingTeam.github_repo" target="_blank" class="text-blue-400 hover:underline">Link</a></p>
             </div>
             <button @click="viewingTeam = null" class="w-full mt-4 py-2 bg-gray-800 text-gray-300 text-sm hover:bg-gray-700 transition-colors">Close</button>

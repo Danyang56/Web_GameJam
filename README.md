@@ -1,38 +1,118 @@
-# 2026 Game Jam
+# Hackathon Kit
 
-暨南大学计算机极客协会 Game Jam 网站的本地开发仓库。
+A production-ready, full-featured hackathon website template built with Vue 3, TypeScript, Tailwind CSS, and Supabase. Fork it, configure it, deploy it — have a working hackathon site in minutes.
 
-| 路径 | 内容 |
-| --- | --- |
-| `src/`、`public/` | 可编辑的 Vue 3 基线。基于 Hackathon Kit，已带入从线上产物提取的中英文活动文案、报名时段、媒体和活动规则下载。 |
-| `deployed/` | 2026 年 12 月 2 日从野草云正在使用的发布目录导出的构建产物。文件与导出时的服务器 SHA-256 清单一致。 |
-| `supabase/` | 上游的数据库迁移与 `send_team_email` Edge Function。基础建表说明见 [Supabase Setup](docs/supabase-setup.md)。 |
-| `deploy/nginx.conf.example` | 根据线上配置整理的 Nginx 示例，含 SPA 回退和 Supabase Auth、REST、Realtime 转发。站点域名和 Supabase 项目地址使用占位值。 |
+## Features
 
-可编辑基线保留了部分上游组件与页面。它与线上构建的完整 Vue 项目仍有差异。需要核对线上样式和行为时，可查看 `deployed/`。
+- Beautiful responsive landing page with countdown timer, typewriter effects, and scroll animations
+- Team registration and management (create, join, leave, invite, lock)
+- User authentication (email/password with Supabase Auth)
+- Real-time team updates via Supabase Realtime subscriptions
+- Admin dashboard with stats, charts, user management, and announcement system
+- Check-in system with QR codes
+- Project submission and review
+- Redeem code distribution (for sponsor API credits)
+- Export data as JSON, CSV, or PDF
+- i18n support (English + Chinese included, easily extensible)
+- Dark/light theme toggle
+- RSVP confirmation system
+- Team invitation system with email notifications (Supabase Edge Functions)
 
-## 本地预览
+## Quick Start
 
-使用 Node.js 22.12 或更新版本。预览当前发布版：
+1. **Fork this repository**
 
-```sh
-npm ci
-npm run preview:snapshot
-```
+2. **Set up Supabase**
+   - Create a new project at [supabase.com](https://supabase.com)
+   - Run the SQL migrations in `supabase/migrations/` and `docs/supabase-setup.md`
+   - Copy your project URL and anon key
 
-打开 [本地发布版预览](http://127.0.0.1:4173)。该预览限制浏览器的跨域 API 连接，适合查看页面样式、静态素材和下载文件。
+3. **Configure**
+   ```bash
+   cp .env.example .env
+   # Edit .env with your Supabase credentials
+   ```
 
-编辑 Vue 基线时，将 `.env.example` 复制到 `.env.local`，然后填入开发 Supabase 的 URL 和 publishable 或 anon key。设置 `VITE_SITE_URL=http://localhost:5173` 并将其加入开发项目的 Auth 重定向白名单。运行：
+4. **Customize content**
+   - Edit `src/i18n/en.ts` and `src/i18n/zh.ts` — replace all `[PLACEHOLDER]` values
+   - Replace `[EVENT]` in `src/components/sections/HeroSection.vue`
+   - Add sponsor logos to `public/sponsors/`
+   - Add venue/event photos to `public/photos/`
+   - Update `index.html` title and meta description
 
-```sh
-npm run dev
+5. **Install and run**
+   ```bash
+   npm install
+   npm run dev
+   ```
+
+6. **Deploy**
+   ```bash
+   npm run build
+   # Deploy the dist/ directory to GitHub Pages, Vercel, Netlify, etc.
+   ```
+
+## Configuration Guide
+
+See `config/event.example.yaml` for a complete reference of all configurable values.
+
+### Key files to edit:
+
+| File | What to change |
+|------|---------------|
+| `.env` | Supabase URL and anon key, site URL |
+| `src/i18n/en.ts` | All English text content |
+| `src/i18n/zh.ts` | All Chinese text content |
+| `src/components/sections/HeroSection.vue` | Event name, countdown dates, sponsor logos |
+| `src/components/sections/SponsorsSection.vue` | Sponsor logos and links |
+| `src/components/sections/TechSection.vue` | Sponsor logos |
+| `src/components/sections/PrizesSection.vue` | Award configuration |
+| `src/pages/VisionPage.vue` | Event vision/about content |
+| `src/pages/RulesPage.vue` | Official rules |
+| `src/components/layout/AppHeader.vue` | Logo |
+| `src/components/layout/AppFooter.vue` | Footer links |
+| `index.html` | Page title, meta description |
+
+## Supabase Setup
+
+See [docs/supabase-setup.md](docs/supabase-setup.md) for complete SQL to create all required tables.
+
+### Required tables:
+- `profiles` — user profiles
+- `teams` — team data
+- `submissions` — project submissions
+- `announcements` — live announcement banner
+- `redeem_codes` — sponsor API credit codes
+- `admin_config` — admin password hash and settings
+- `team_invitations` — invitation system
+
+## Deployment
+
+See [docs/deployment.md](docs/deployment.md) for step-by-step deployment guides.
+
+### GitHub Pages
+```bash
 npm run build
+# Push dist/ to gh-pages branch
 ```
 
-首页组件位于 `src/components/sections/`，文案位于 `src/i18n/`，样式位于 `src/assets/styles/main.css`。新构建输出到 `dist/`。
+### Vercel
+Connect your repo to Vercel. It auto-detects Vite and deploys.
 
-## 后端来源
+### Any static host
+The `dist/` directory is a static site. Deploy it anywhere that serves static files.
 
-线上 VPS 转发请求到托管的 Supabase 项目。生产数据库、账号、密钥及活动自定义 SQL 在该项目端。线上前端引用了 `get_game_jam_window`、`is_game_jam_admin` RPC，以及 `game_jam_participant_directory`、`game_jam_team_directory` 数据接口。要对齐线上后端行为，需要从该 Supabase 项目获得对应的结构迁移及函数定义。
+## Tech Stack
 
-上游为 [mofa-org/hackathon-kit](https://github.com/mofa-org/hackathon-kit/tree/c1b9a9ddf0e2dac2cb6b2b39357bdd13d48c7afb)，其 README 标明采用 MIT 许可。原说明见 [UPSTREAM.md](UPSTREAM.md)。
+- **Vue 3** + Composition API
+- **TypeScript**
+- **Vite 8**
+- **Tailwind CSS 4**
+- **Supabase** (Auth, Database, Realtime, Edge Functions)
+- **QRCode** generation
+- **jsPDF** for PDF exports
+- **canvas-confetti** for celebrations
+
+## License
+
+MIT

@@ -1,5 +1,31 @@
 # Deployment Guide
 
+## 2026 Game Jam
+
+活动站点托管在野草云，由 Nginx 提供 HTTPS。浏览器通过站点同源地址访问 Supabase 的认证、数据库和实时接口。
+
+1. 新建 Supabase 项目，在 SQL Editor 依文件名顺序执行 `supabase/migrations/` 下的脚本。基础建表语句已经收录在 `20260421_00_bootstrap.sql`，无需再次执行文档中的建表示例。
+2. 使用 `yecaoyun` 分支构建前端。将 `VITE_SITE_URL` 和 `VITE_SUPABASE_URL` 设为正式站 HTTPS 地址，将 `VITE_SUPABASE_ANON_KEY` 设为 Supabase 的 publishable key。上传 `dist/` 的内容到新版本目录后，将 `/var/www/game-jam/current` 切换到该目录。
+3. 部署 [Nginx 配置](../deploy/yecaoyun/nginx.conf)。证书由 `game-jam-certificate.timer` 定时续期，续期成功后自动重新加载 Nginx。
+4. 在 Supabase 的 Authentication → URL Configuration 中将 Site URL 设为正式站 HTTPS 地址。在 Sign In / Providers → Email 中保留邮箱登录和新用户报名，关闭 Confirm email。参赛者只需提供邮箱和密码，昵称选填。网站不提供邮件找回密码。
+
+### 管理员
+
+管理员使用自己的 Supabase Auth 账号登录 `/admin`。项目所有者可在 Supabase Dashboard 的 Authentication → Users 核对账号 UUID，再用 SQL Editor 授权：
+
+```sql
+INSERT INTO public.game_jam_admins (user_id)
+VALUES ('管理员的 Auth 用户 UUID')
+ON CONFLICT DO NOTHING;
+```
+
+- **报名名单**可查看邮箱、分工和组队状态，并标记已审核。
+- **队伍**可查看队长、队员和队长联系方式。解散队伍会让全部成员退出，参赛账号仍可登录。
+- **导出 → CSV**可下载含报名信息、队长联系方式和北京时间的报名名单。导出文件包含个人联系方式，供组织者使用。
+- **活动公告**可发布、撤下公告，用于通知参赛者。
+
+报名与组队的开放区间由 `public.game_jam_schedule` 控制，目前是北京时间 2026 年 12 月 1 日 00:00 至 12 月 13 日 20:00。主题公布、开发夜和作品展示按首页日程执行。作品提交、画廊和投票入口当前未开放。
+
 ## Prerequisites
 
 - Node.js 18+

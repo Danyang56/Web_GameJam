@@ -50,11 +50,10 @@ const AUTH_KEY: InjectionKey<{
   logout: () => void
   updateProfile: (data: Partial<User>) => Promise<boolean>
   changePassword: (newPassword: string) => Promise<boolean>
-  sendPasswordReset: (email: string) => Promise<boolean>
   fetchMe: () => Promise<void>
   error: Ref<string>
   showAuthModal: Ref<boolean>
-  authModalTab: Ref<'login' | 'register' | 'forgot'>
+  authModalTab: Ref<'login' | 'register'>
   showChangePasswordModal: Ref<boolean>
   promptAuth: (tab?: 'login' | 'register') => void
 }> = Symbol('auth')
@@ -63,7 +62,7 @@ const user = ref<User | null>(null)
 const isLoggedIn = ref(false)
 const error = ref('')
 const showAuthModal = ref(false)
-const authModalTab = ref<'login' | 'register' | 'forgot'>('register')
+const authModalTab = ref<'login' | 'register'>('register')
 const showChangePasswordModal = ref(false)
 
 function promptAuth(tab: 'login' | 'register' = 'register') {
@@ -112,7 +111,7 @@ export function provideAuth() {
       // profile 还未创建（触发器延迟），用 session 构建基础对象
       user.value = {
         id: session.user.id,
-        name: session.user.user_metadata?.name ?? session.user.email?.split('@')[0] ?? '',
+        name: session.user.user_metadata?.name?.trim() || ('参赛者 ' + session.user.id.slice(0, 8)),
         email: session.user.email,
         githubId: '', role: '', avatar: '', themes: [], preferredModel: '',
         bio: '', discord: '', twitter: '', telegram: '', linkedin: '', website: '',
@@ -147,42 +146,20 @@ export function provideAuth() {
       },
     })
     if (signUpError) { error.value = signUpError.message; return false }
-    if (!authData.user) { error.value = 'Registration failed'; return false }
+    if (!authData.user) { error.value = '注册未完成，请重试。'; return false }
 
     // Supabase 的"安全"行为：邮箱已注册时返回 user 但 identities 为空，不发邮件
     if (Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
-      error.value = 'This email is already registered. Please login instead, or use Forgot Password if you lost access.'
+      error.value = '该邮箱已报名，请直接登录。'
       return false
     }
 
-    // 有 session 说明 autoconfirm 开启，直接创建 profile
-    if (authData.session) {
-      await supabase.auth.setSession(authData.session)
-      await upsertProfile(authData.user.id, data)
-      await fetchMe()
+    if (!authData.session) {
+      error.value = '当前无法完成注册，请联系活动管理员。'
+      return false
     }
-    // 没 session 说明需要邮件确认，资料已存入 user_metadata，确认后在 SIGNED_IN 事件里创建 profile
+    await fetchMe()
     return true
-  }
-
-  async function upsertProfile(userId: string, data: Partial<RegisterData> & { email?: string }) {
-    return supabase.from('profiles').upsert({
-      id: userId,
-      email: data.email,
-      name: data.name,
-      github_id: data.githubId,
-      role: data.role,
-      avatar: data.avatar,
-      themes: data.themes,
-      preferred_model: data.preferredModel,
-      bio: data.bio,
-      discord: data.discord,
-      twitter: data.twitter,
-      telegram: data.telegram,
-      linkedin: data.linkedin,
-      website: data.website,
-      looking_for_team: data.lookingForTeam,
-    })
   }
 
   async function login(email: string, password: string): Promise<boolean> {
@@ -193,15 +170,6 @@ export function provideAuth() {
     if (user.value && !user.value.passwordChanged) {
       showChangePasswordModal.value = true
     }
-    return true
-  }
-
-  async function sendPasswordReset(email: string): Promise<boolean> {
-    error.value = ''
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: import.meta.env.VITE_SITE_URL || window.location.origin,
-    })
-    if (resetError) { error.value = resetError.message; return false }
     return true
   }
 
@@ -241,7 +209,6 @@ export function provideAuth() {
       website: data.website,
       looking_for_team: data.lookingForTeam,
       confirmed_attendance: data.confirmedAttendance,
-      team_id: data.teamId,
     }).eq('id', user.value.id)
     if (updateError) { error.value = updateError.message; return false }
     await fetchMe()
@@ -249,7 +216,7 @@ export function provideAuth() {
   }
 
   let authDebounce: ReturnType<typeof setTimeout> | null = null
-  supabase.auth.onAuthStateChange((event, session) => {
+  supabase.auth.onAuthStateChange((event) => {
     if (event === 'SIGNED_OUT') {
       user.value = null
       isLoggedIn.value = false
@@ -263,41 +230,14 @@ export function provideAuth() {
       // 防抖：多次快速触发只处理最后一次
       if (authDebounce) clearTimeout(authDebounce)
       authDebounce = setTimeout(async () => {
-        try {
-          if (session?.user) {
-            const { data: existing } = await supabase.from('profiles').select('id').eq('id', session.user.id).single()
-            if (!existing) {
-              const meta = session.user.user_metadata || {}
-              await upsertProfile(session.user.id, {
-                email: session.user.email,
-                name: meta.name,
-                githubId: meta.github_id,
-                role: meta.role,
-                avatar: meta.avatar,
-                themes: meta.themes,
-                preferredModel: meta.preferred_model,
-                bio: meta.bio,
-                discord: meta.discord,
-                twitter: meta.twitter,
-                telegram: meta.telegram,
-                linkedin: meta.linkedin,
-                website: meta.website,
-                lookingForTeam: meta.looking_for_team,
-              })
-            }
-          }
-          fetchMe()
-        } catch (e) {
-          console.warn('Auth state change handler error:', e)
-          fetchMe()
-        }
+        void fetchMe()
       }, 100)
     }
   })
 
   onMounted(() => fetchMe())
 
-  const ctx = { user, isLoggedIn, register, login, logout, updateProfile, changePassword, sendPasswordReset, fetchMe, error, showAuthModal, authModalTab, showChangePasswordModal, promptAuth }
+  const ctx = { user, isLoggedIn, register, login, logout, updateProfile, changePassword, fetchMe, error, showAuthModal, authModalTab, showChangePasswordModal, promptAuth }
   provide(AUTH_KEY, ctx)
   return ctx
 }

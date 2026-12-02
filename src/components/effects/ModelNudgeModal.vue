@@ -2,10 +2,11 @@
 import { ref, computed, watch } from 'vue'
 import { useAuth } from '../../composables/useAuth'
 import { useTeams } from '../../composables/useTeams'
+import { supabase } from '../../lib/supabase'
 import { useRoute } from 'vue-router'
 
 const { user, isLoggedIn } = useAuth()
-const { teams, editTeam } = useTeams()
+const { teams, fetchTeams } = useTeams()
 const route = useRoute()
 const isHome = computed(() => route.path === '/')
 
@@ -27,9 +28,10 @@ const models = [
 async function pick(model: string) {
   if (!myLedTeam.value) return
   saving.value = true
-  const ok = await editTeam(myLedTeam.value.id, { model })
+  const { error } = await supabase.from('teams').update({ model }).eq('id', myLedTeam.value.id)
+  if (!error) await fetchTeams()
   saving.value = false
-  if (ok) { justSaved.value = true; setTimeout(() => { justSaved.value = false }, 2000) }
+  if (!error) { justSaved.value = true; setTimeout(() => { justSaved.value = false }, 2000) }
 }
 
 function dismiss() {

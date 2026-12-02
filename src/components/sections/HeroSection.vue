@@ -5,8 +5,11 @@ import { useI18n } from '../../composables/useI18n'
 
 const { t } = useI18n()
 
-// Registration window used by the production bundle before a server override.
-const { days, hours, minutes, seconds, isLive, isOver } = useCountdown('2026-12-01T00:00:00+08:00', '2026-12-13T20:00:00+08:00')
+const eventStart = import.meta.env.VITE_EVENT_START
+const eventEnd = import.meta.env.VITE_EVENT_END
+const { days, hours, minutes, seconds, isLive, isOver } = useCountdown(eventStart ?? '', eventEnd)
+
+// Typewriter cycling through lines sequentially
 const typedLine = ref('')
 const showCursor = ref(true)
 let lineIdx = 0
@@ -113,7 +116,7 @@ onMounted(() => {
 
       <!-- Main title -->
       <div class="mb-4">
-        <div class="shimmer-text text-6xl md:text-8xl lg:text-[10rem] pb-2" style="font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 400; line-height: 1.1;">{{ t('hero.name') }}</div>
+        <h1 class="shimmer-text text-5xl md:text-7xl lg:text-9xl pb-2" style="font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 400; line-height: 1.1;">{{ t('hero.name') }}</h1>
         <div class="heading-serif text-2xl md:text-4xl lg:text-5xl text-text-primary mt-3">{{ typedLine }}<span v-if="showCursor" class="animate-pulse">|</span></div>
 
         <!-- CTA -->
@@ -129,17 +132,6 @@ onMounted(() => {
         </a>
       </div>
 
-      <!-- Sponsor line — TODO: Replace with your sponsors -->
-      <div class="mb-4">
-        <p class="text-xs md:text-sm text-text-primary/80 font-light tracking-wide">
-          Powered by our <span class="glitch-hover">sponsors</span>
-        </p>
-        <div class="flex items-center justify-center gap-6 md:gap-12 mt-4 max-w-sm md:max-w-none mx-auto bg-white/10 backdrop-blur-sm rounded-xl px-6 py-4 inline-flex">
-          <!-- TODO: Add your sponsor logos here -->
-          <span class="text-text-primary/40 text-sm">[ Sponsor logos go here ]</span>
-        </div>
-      </div>
-
       <!-- Divider line -->
       <div class="flex items-center justify-center gap-6 my-6">
         <div class="h-px flex-1 max-w-24 bg-text-primary/30"></div>
@@ -148,7 +140,7 @@ onMounted(() => {
       </div>
 
       <!-- LIVE indicator -->
-      <div v-if="isLive" class="flex justify-center items-center gap-3 mb-12">
+      <div v-if="eventStart && isLive" class="flex justify-center items-center gap-3 mb-12">
         <span class="relative flex h-3 w-3">
           <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
           <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
@@ -157,7 +149,7 @@ onMounted(() => {
       </div>
 
       <!-- Countdown with glass cards -->
-      <div v-else-if="!isOver" class="flex justify-center gap-2 md:gap-4 mb-6">
+      <div v-else-if="eventStart && !isOver" class="flex justify-center gap-2 md:gap-4 mb-6">
         <div
           v-for="unit in timeUnits"
           :key="unit.key"
@@ -173,7 +165,7 @@ onMounted(() => {
       </div>
 
       <!-- Event ended -->
-      <div v-else class="mb-6">
+      <div v-else-if="eventStart && isOver" class="mb-6">
         <span class="text-lg text-text-primary/60 uppercase tracking-widest font-semibold">{{ t('hero.ended') }}</span>
       </div>
 

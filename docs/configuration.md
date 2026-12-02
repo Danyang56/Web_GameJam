@@ -27,13 +27,13 @@ These files contain ALL user-facing text. Search for `[` to find all placeholder
 
 ### Countdown Timer
 
-In `src/components/sections/HeroSection.vue`, update the two ISO 8601 timestamps:
-```ts
-const { days, hours, minutes, seconds, isLive, isOver } = useCountdown(
-  '2026-06-15T09:00:00+02:00',  // Event start
-  '2026-06-16T20:00:00+02:00'   // Event end
-)
+Set the two ISO 8601 timestamps in the deploy environment once the event schedule is confirmed:
+```dotenv
+VITE_EVENT_START=2026-12-12T09:00:00+08:00
+VITE_EVENT_END=2026-12-13T18:00:00+08:00
 ```
+
+Update the date and venue text in the translations when publishing the schedule.
 
 ### Sponsor Logos
 

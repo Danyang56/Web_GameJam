@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
 import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
 import { useTeams } from '../../composables/useTeams'
+import { registrationOpen, registrationStatus } from '../../composables/useGameJam'
 import { assetUrl } from '../../composables/api'
 import QRCode from 'qrcode'
 import { supabase } from '../../lib/supabase'
 
-const { t, locale, toggleLocale } = useI18n()
-const { user, isLoggedIn, login, register, logout, updateProfile, changePassword, sendPasswordReset, error: authError, showAuthModal, authModalTab, showChangePasswordModal } = useAuth()
+const { t, locale } = useI18n()
+const { user, isLoggedIn, login, register, logout, updateProfile, changePassword, error: authError, showAuthModal, authModalTab, showChangePasswordModal } = useAuth()
 const newPassword = ref('')
 const confirmPassword = ref('')
 const changePwError = ref('')
@@ -27,7 +29,7 @@ async function handleChangePassword() {
   }
 }
 const { isDark, toggleTheme } = useTheme()
-const { createTeam, teams, approveJoin, rejectJoin, cancelJoin } = useTeams()
+const { teams, approveJoin, rejectJoin, cancelJoin } = useTeams()
 
 const myTeam = computed(() =>
   teams.value.find(t => t.id === user.value?.teamId) ||
@@ -65,14 +67,12 @@ async function handleCancelJoin(teamId: string) {
 
 const scrolled = ref(false)
 const mobileOpen = ref(false)
+const router = useRouter()
 
 const navItems = computed(() => [
   { label: t('nav.about'), href: '#about' },
-  { label: t('nav.themes'), href: '#themes' },
-  { label: t('nav.awards'), href: '#awards' },
   { label: t('nav.teams'), href: '#teams' },
   { label: t('nav.schedule'), href: '#schedule' },
-  { label: t('nav.judging'), href: '#judging' },
   { label: t('nav.faq'), href: '#faq' },
 ])
 
@@ -83,7 +83,11 @@ function onScroll() {
 function scrollTo(href: string) {
   mobileOpen.value = false
   const el = document.querySelector(href)
-  el?.scrollIntoView({ behavior: 'smooth' })
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth' })
+  } else {
+    void router.push({ path: '/', hash: href })
+  }
 }
 
 function handleOpenProfileEvent() { openProfileModal() }
@@ -100,42 +104,11 @@ const loginPassword = ref('')
 const regName = ref('')
 const regEmail = ref('')
 const regPassword = ref('')
-const regGithubId = ref('')
 const regRole = ref('')
-const regDiscord = ref('')
-const regTwitter = ref('')
-const regTelegram = ref('')
-const regLinkedin = ref('')
-const regWebsite = ref('')
 const regLookingForTeam = ref(false)
-const regWantCreateTeam = ref(false)
-const regTeamName = ref('')
-const regTeamTracks = ref<string[]>([])
-const regTeamGithubRepo = ref('')
-const regTeamModel = ref('')
-const regTeamProjectIdea = ref('')
-const regTeamMaxSize = ref(3)
-const regTeamLocked = ref(false)
-
-const regTrackOptions = [
-  { id: 'agents-meet-apps', label: 'Agents Meet Apps' },
-  { id: 'claws-octos', label: 'Claws & Octos' },
-  { id: 'hai', label: 'Human-Agent Interaction' },
-  { id: 'education', label: 'Education' },
-  { id: 'content-remix', label: 'Content Remixing' },
-  { id: 'productivity', label: 'Productivity' },
-  { id: 'agents-voices', label: 'Agents with Voices' },
-]
-
-function toggleRegTrack(id: string) {
-  const idx = regTeamTracks.value.indexOf(id)
-  if (idx >= 0) regTeamTracks.value.splice(idx, 1)
-  else regTeamTracks.value.push(id)
-}
 
 const roleOptions = [
-  'AI Engineer', 'Full-Stack Developer', 'Frontend Developer', 'Backend Developer',
-  'Researcher', 'Designer', 'Product Manager', 'Student', 'Startup Founder', 'Other',
+  '程序', '美术', '策划', '音乐与音效', '叙事', '测试', '其他',
 ]
 
 const authLoading = ref(false)
@@ -148,28 +121,14 @@ watch(showAuthModal, (open) => {
     regName.value = ''
     regEmail.value = ''
     regPassword.value = ''
-    regGithubId.value = ''
+
     regRole.value = ''
-    regDiscord.value = ''
-    regTwitter.value = ''
-    regTelegram.value = ''
-    regLinkedin.value = ''
-    regWebsite.value = ''
+
     regLookingForTeam.value = false
-    regWantCreateTeam.value = false
-    regTeamName.value = ''
-    regTeamTracks.value = []
-    regTeamGithubRepo.value = ''
-    regTeamModel.value = ''
-    regTeamProjectIdea.value = ''
-    regTeamMaxSize.value = 3
-    regTeamLocked.value = false
+
   }
 })
 
-const forgotSent = ref(false)
-const registerNeedsConfirm = ref(false)
-const confirmedEmail = ref('')
 
 async function submitLogin() {
   authLoading.value = true
@@ -178,57 +137,30 @@ async function submitLogin() {
   if (ok) showAuthModal.value = false
 }
 
-async function submitForgot() {
-  authLoading.value = true
-  forgotSent.value = false
-  const ok = await sendPasswordReset(loginEmail.value)
-  authLoading.value = false
-  if (ok) forgotSent.value = true
-}
-
 async function submitRegister() {
+  if (!registrationOpen.value || authLoading.value) return
   authLoading.value = true
   const ok = await register({
-    name: regName.value,
-    email: regEmail.value,
+    name: regName.value.trim(),
+    email: regEmail.value.trim(),
     password: regPassword.value,
-    githubId: regGithubId.value,
+    githubId: '',
     role: regRole.value,
     avatar: '',
-    themes: regWantCreateTeam.value ? regTeamTracks.value : [],
+    themes: [],
     preferredModel: '',
     bio: '',
-    discord: regDiscord.value,
-    twitter: regTwitter.value,
-    telegram: regTelegram.value,
-    linkedin: regLinkedin.value,
-    website: regWebsite.value,
+    discord: '',
+    twitter: '',
+    telegram: '',
+    linkedin: '',
+    website: '',
     lookingForTeam: regLookingForTeam.value,
   })
-  if (ok && regWantCreateTeam.value && regTeamName.value.trim()) {
-    await createTeam({
-      name: regTeamName.value.trim(),
-      avatar: '',
-      githubRepo: regTeamGithubRepo.value.trim(),
-      themes: regTeamTracks.value,
-      model: regTeamModel.value,
-      projectIdea: regTeamProjectIdea.value.trim(),
-      locked: regTeamLocked.value,
-      maxSize: regTeamMaxSize.value,
-    })
-  }
   authLoading.value = false
-  if (ok) {
-    if (isLoggedIn.value) {
-      showAuthModal.value = false
-      setTimeout(() => {
-        document.getElementById('teams')?.scrollIntoView({ behavior: 'smooth' })
-      }, 300)
-    } else {
-      // 需要邮件确认
-      confirmedEmail.value = regEmail.value
-      registerNeedsConfirm.value = true
-    }
+  if (ok && isLoggedIn.value) {
+    showAuthModal.value = false
+    document.getElementById('teams')?.scrollIntoView({ behavior: 'smooth' })
   }
 }
 
@@ -349,8 +281,7 @@ async function saveProfile() {
     <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
       <a href="/" class="flex items-center gap-3 group">
         <!-- TODO: Replace with your event logo -->
-        <span class="text-lg font-bold text-text-primary">[EVENT]</span>
-        <span class="text-xs text-text-tertiary font-light tracking-widest uppercase">Hackathon</span>
+        <span class="text-lg font-bold text-text-primary">{{ t('hero.name') }}</span>
       </a>
 
       <!-- Desktop Nav -->
@@ -367,13 +298,14 @@ async function saveProfile() {
           to="/vision"
           class="text-[11px] xl:text-xs text-text-primary/80 hover:text-text-primary transition-colors cursor-pointer relative after:content-[''] after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-[2px] after:bg-accent after:transition-all hover:after:w-full"
         >
-          Vision
+          {{ locale === 'zh' ? '活动介绍' : 'Vision' }}
         </router-link>
         <router-link
           to="/rules"
-          class="text-[11px] xl:text-xs text-text-primary/80 hover:text-text-primary transition-colors cursor-pointer relative after:content-[''] after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-[2px] after:bg-accent after:transition-all hover:after:w-full"
+          class="text-[11px] xl:text-xs text-text-primary/80 hover:text-accent transition-colors whitespace-nowrap"
+          active-class="text-accent"
         >
-          Rules
+          {{ t('nav.rules') }}
         </router-link>
 
         <!-- Theme toggle -->
@@ -384,14 +316,6 @@ async function saveProfile() {
         >
           <svg v-if="isDark" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
           <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
-
-        <!-- Language toggle -->
-        <button
-          @click="toggleLocale"
-          class="text-[10px] text-text-tertiary hover:text-text-primary transition-colors font-mono border border-border px-1.5 py-0.5"
-        >
-          {{ locale === 'en' ? '中文' : 'EN' }}
         </button>
 
         <!-- User area -->
@@ -414,32 +338,22 @@ async function saveProfile() {
             >
               <div v-if="showUserDropdown" class="absolute right-0 top-full mt-2 w-44 bg-bg-card border border-border shadow-lg py-1 z-50">
                 <button @click="openProfileModal" class="w-full text-left px-4 py-2 text-sm text-text-tertiary hover:text-text-primary hover:bg-bg-elevated transition-colors">
-                  My Profile
+                  {{ locale === 'zh' ? '个人资料' : 'My Profile' }}
                 </button>
                 <button v-if="isLoggedIn" @click="goToMyTeam(); showUserDropdown = false" class="w-full text-left px-4 py-2 text-sm text-text-tertiary hover:text-text-primary hover:bg-bg-elevated transition-colors flex items-center justify-between">
-                  <span>My Team</span>
+                  <span>{{ locale === 'zh' ? '我的队伍' : 'My Team' }}</span>
                   <span v-if="pendingCount > 0" class="text-xs bg-accent-red text-white rounded-full px-1.5 py-0.5 leading-none">{{ pendingCount }}</span>
                 </button>
                 <button @click="handleLogout(); showUserDropdown = false" class="w-full text-left px-4 py-2 text-sm text-text-tertiary hover:text-text-primary hover:bg-bg-elevated transition-colors">
-                  Logout
+                  {{ locale === 'zh' ? '退出登录' : 'Logout' }}
                 </button>
               </div>
             </Transition>
           </div>
         </template>
-        <a href="https://discord.gg/3yhQ7aA2" target="_blank" rel="noopener" class="text-text-secondary hover:text-text-primary transition-colors" title="Join Discord">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-        </a>
-        <router-link
-          v-if="isLoggedIn && user?.teamId"
-          to="/submit"
-          class="px-4 py-1.5 bg-emerald-600 text-white text-[11px] font-semibold tracking-widest uppercase hover:bg-emerald-500 transition-colors whitespace-nowrap"
-        >
-          SUBMIT PROJECT
-        </router-link>
         <a
           v-if="!isLoggedIn || !user?.teamId"
-          href="#teams"
+          href="/#teams"
           class="px-4 py-1.5 bg-btn-bg text-btn-text text-[11px] font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors whitespace-nowrap"
         >
           {{ t('nav.applyNow') }}
@@ -447,7 +361,12 @@ async function saveProfile() {
       </nav>
 
       <!-- Mobile Toggle -->
-      <button @click="mobileOpen = !mobileOpen" class="lg:hidden text-text-secondary">
+      <button
+        @click="mobileOpen = !mobileOpen"
+        :aria-expanded="mobileOpen"
+        :aria-label="locale === 'zh' ? '网站导航' : 'Site navigation'"
+        class="lg:hidden text-text-secondary"
+      >
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path v-if="!mobileOpen" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
           <path v-else stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -478,21 +397,16 @@ async function saveProfile() {
           @click="mobileOpen = false"
           class="block py-3 text-text-tertiary hover:text-text-primary transition-colors"
         >
-          Vision
+          {{ locale === 'zh' ? '活动介绍' : 'Vision' }}
         </router-link>
         <router-link
           to="/rules"
           @click="mobileOpen = false"
-          class="block py-3 text-text-tertiary hover:text-text-primary transition-colors"
+          class="block py-3 text-text-tertiary hover:text-accent transition-colors"
+          active-class="text-accent"
         >
-          Rules
+          {{ t('nav.rules') }}
         </router-link>
-        <button
-          @click="toggleLocale"
-          class="block py-3 text-text-tertiary hover:text-text-primary transition-colors font-mono text-sm"
-        >
-          {{ locale === 'en' ? '切换中文' : 'Switch to English' }}
-        </button>
 
         <!-- Mobile user area -->
         <template v-if="isLoggedIn && user">
@@ -501,13 +415,13 @@ async function saveProfile() {
             <span class="text-sm text-text-secondary truncate">{{ user.name }}</span>
           </div>
           <button @click="openProfileModal(); mobileOpen = false" class="block py-3 text-text-tertiary hover:text-text-primary transition-colors text-sm">
-            My Profile
+            {{ locale === 'zh' ? '个人资料' : 'My Profile' }}
           </button>
           <button @click="handleLogout" class="block py-3 text-text-tertiary hover:text-text-primary transition-colors text-sm">
-            Logout
+            {{ locale === 'zh' ? '退出登录' : 'Logout' }}
           </button>
         </template>
-        <a href="#teams" class="mt-4 block text-center px-5 py-3 bg-btn-bg text-btn-text text-xs font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors">
+        <a href="/#teams" class="mt-4 block text-center px-5 py-3 bg-btn-bg text-btn-text text-xs font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors">
           {{ t('nav.applyNow') }}
         </a>
       </div>
@@ -532,14 +446,14 @@ async function saveProfile() {
               class="pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px"
               :class="authModalTab === 'login' ? 'text-text-primary border-accent' : 'text-text-secondary border-transparent hover:text-text-secondary'"
             >
-              Login
+              {{ locale === 'zh' ? '登录' : 'Login' }}
             </button>
             <button
               @click="authModalTab = 'register'; authError = ''"
               class="pb-3 text-sm font-semibold transition-colors border-b-2 -mb-px"
               :class="authModalTab === 'register' ? 'text-text-primary border-accent' : 'text-text-secondary border-transparent hover:text-text-secondary'"
             >
-              Register
+              {{ locale === 'zh' ? '注册报名' : 'Register' }}
             </button>
           </div>
 
@@ -548,209 +462,62 @@ async function saveProfile() {
           <!-- Login form -->
           <form v-if="authModalTab === 'login'" @submit.prevent="submitLogin" class="space-y-5">
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Email <span class="text-accent-red">*</span></label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '邮箱' : 'Email' }} <span class="text-accent-red">*</span></label>
               <input v-model="loginEmail" type="email" required placeholder="your@email.com" :class="inputClass" />
             </div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Password <span class="text-accent-red">*</span></label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '密码' : 'Password' }} <span class="text-accent-red">*</span></label>
               <input v-model="loginPassword" type="password" required placeholder="Password" :class="inputClass" />
             </div>
             <button type="submit" :disabled="authLoading" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors disabled:opacity-50">
-              {{ authLoading ? 'Logging in...' : 'Login' }}
+              {{ locale === 'zh' ? (authLoading ? '正在登录…' : '登录') : (authLoading ? 'Logging in...' : 'Login') }}
             </button>
-            <p class="text-center text-xs text-text-secondary mt-1">
-              <button type="button" @click="authModalTab = 'forgot'; authError = ''" class="text-accent hover:underline">Forgot password?</button>
-            </p>
             <p class="text-center text-xs text-text-secondary">
-              Don't have an account?
-              <button type="button" @click="authModalTab = 'register'; authError = ''" class="text-accent hover:underline">Register</button>
+              {{ locale === 'zh' ? '还没有账号？' : "Don't have an account?" }}
+              <button type="button" @click="authModalTab = 'register'; authError = ''" class="text-accent hover:underline">{{ locale === 'zh' ? '注册报名' : 'Register' }}</button>
             </p>
           </form>
-
-          <!-- Forgot password form -->
-          <div v-else-if="authModalTab === 'forgot'" class="space-y-5">
-            <p class="text-sm text-text-secondary">Enter your email and we'll send you a reset link.</p>
-            <div>
-              <label class="block text-sm text-text-secondary mb-1">Email</label>
-              <input v-model="loginEmail" type="email" required placeholder="your@email.com" :class="inputClass" />
-            </div>
-            <div v-if="forgotSent" class="text-green-400 text-sm text-center">Reset email sent! Check your inbox.</div>
-            <button type="button" :disabled="authLoading" @click="submitForgot" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors disabled:opacity-50">
-              {{ authLoading ? 'Sending...' : 'Send Reset Link' }}
-            </button>
-            <p class="text-center text-xs text-text-secondary">
-              <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">Back to login</button>
-            </p>
-          </div>
 
           <!-- Register form -->
           <form v-else @submit.prevent="submitRegister" class="space-y-5">
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Name <span class="text-accent-red">*</span></label>
-              <input v-model="regName" type="text" required placeholder="Your name" :class="inputClass" />
+              <label for="jam-display-name" class="block text-sm text-text-secondary mb-1">昵称（选填）</label>
+              <input id="jam-display-name" v-model="regName" type="text" maxlength="80" autocomplete="nickname" placeholder="留空会自动生成昵称" :class="inputClass" />
             </div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Email <span class="text-accent-red">*</span></label>
-              <input v-model="regEmail" type="email" required placeholder="your@email.com" :class="inputClass" />
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '邮箱' : 'Email' }} <span class="text-accent-red">*</span></label>
+              <input v-model="regEmail" type="email" required autocomplete="username" placeholder="your@email.com" :class="inputClass" />
             </div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Password <span class="text-accent-red">*</span></label>
-              <input v-model="regPassword" type="password" required placeholder="Password" :class="inputClass" />
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '密码' : 'Password' }} <span class="text-accent-red">*</span></label>
+              <input v-model="regPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="至少 6 个字符" :class="inputClass" />
             </div>
+
             <div>
-              <label class="block text-sm text-text-secondary mb-1">GitHub Username <span class="text-accent-red">*</span></label>
-              <input v-model="regGithubId" type="text" required placeholder="e.g. octocat" :class="inputClass" />
-            </div>
-            <div>
-              <label class="block text-sm text-text-secondary mb-1">Role</label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '分工' : 'Role' }}</label>
               <select v-model="regRole" :class="[inputClass, 'appearance-none']">
-                <option value="" class="bg-bg-primary text-text-secondary">Select role (optional)</option>
+                <option value="" class="bg-bg-primary text-text-secondary">{{ locale === 'zh' ? '选择分工（选填）' : 'Select role (optional)' }}</option>
                 <option v-for="r in roleOptions" :key="r" :value="r" class="bg-bg-primary">{{ r }}</option>
               </select>
             </div>
-            <!-- Social links with stronger guidance -->
-            <div class="bg-accent/5 border border-accent/20 rounded-lg p-4">
-              <div class="flex items-center gap-2 mb-2">
-                <svg class="w-4 h-4 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
-                <span class="text-sm font-medium text-text-primary">Connect with teammates</span>
-                <span class="text-xs text-accent bg-accent/10 px-1.5 py-0.5 rounded">recommended</span>
-              </div>
-              <p class="text-xs text-text-tertiary mb-3">Add at least one way for teammates to reach you</p>
-              <div class="space-y-3">
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="flex items-center gap-1.5 text-xs text-text-secondary mb-1">
-                      <svg class="w-3.5 h-3.5 text-[#5865F2]" fill="currentColor" viewBox="0 0 24 24"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-                      Discord
-                    </label>
-                    <input v-model="regDiscord" type="text" placeholder="username" :class="[inputClass, regDiscord ? 'border-emerald-500/50' : '']" />
-                  </div>
-                  <div>
-                    <label class="flex items-center gap-1.5 text-xs text-text-secondary mb-1">
-                      <svg class="w-3.5 h-3.5 text-black dark:text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-                      Twitter / X
-                    </label>
-                    <input v-model="regTwitter" type="text" placeholder="@handle" :class="[inputClass, regTwitter ? 'border-emerald-500/50' : '']" />
-                  </div>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="flex items-center gap-1.5 text-xs text-text-secondary mb-1">
-                      <svg class="w-3.5 h-3.5 text-[#0088cc]" fill="currentColor" viewBox="0 0 24 24"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
-                      Telegram
-                    </label>
-                    <input v-model="regTelegram" type="text" placeholder="@username" :class="[inputClass, regTelegram ? 'border-emerald-500/50' : '']" />
-                  </div>
-                  <div>
-                    <label class="flex items-center gap-1.5 text-xs text-text-secondary mb-1">
-                      <svg class="w-3.5 h-3.5 text-[#0A66C2]" fill="currentColor" viewBox="0 0 24 24"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
-                      LinkedIn
-                    </label>
-                    <input v-model="regLinkedin" type="text" placeholder="yourname" :class="[inputClass, regLinkedin ? 'border-emerald-500/50' : '']" />
-                  </div>
-                </div>
-                <div>
-                  <label class="flex items-center gap-1.5 text-xs text-text-secondary mb-1">
-                    <svg class="w-3.5 h-3.5 text-text-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
-                    Personal Website
-                  </label>
-                  <input v-model="regWebsite" type="text" placeholder="https://yoursite.com" :class="[inputClass, regWebsite ? 'border-emerald-500/50' : '']" />
-                </div>
-              </div>
-            </div>
-
             <label class="flex items-center gap-3 cursor-pointer">
               <div class="relative">
-                <input type="checkbox" v-model="regLookingForTeam" class="sr-only peer" @change="regLookingForTeam && (regWantCreateTeam = false)" />
+                <input type="checkbox" v-model="regLookingForTeam" class="sr-only peer" />
                 <div class="w-9 h-5 bg-border rounded-full peer-checked:bg-emerald-500 transition-colors"></div>
                 <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-bg-card rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
               </div>
-              <span class="text-sm text-text-secondary">Looking for a team</span>
+              <span class="text-sm text-text-secondary">{{ locale === 'zh' ? '我正在寻找队伍' : 'Looking for a team' }}</span>
             </label>
 
-            <!-- Create team option -->
-            <div v-if="!regLookingForTeam">
-              <label class="flex items-center gap-3 cursor-pointer">
-                <div class="relative">
-                  <input type="checkbox" v-model="regWantCreateTeam" class="sr-only peer" />
-                  <div class="w-9 h-5 bg-border rounded-full peer-checked:bg-accent-blue transition-colors"></div>
-                  <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-bg-card rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
-                </div>
-                <span class="text-sm text-text-secondary">Create a team now</span>
-              </label>
-
-              <div v-if="regWantCreateTeam" class="mt-4 space-y-4 pl-4 border-l-2 border-accent-blue/30">
-                <div>
-                  <label class="block text-sm text-text-secondary mb-1">Team Name <span class="text-accent-red">*</span></label>
-                  <input v-model="regTeamName" type="text" required placeholder="e.g. Team Alpha" :class="inputClass" />
-                </div>
-                <div>
-                  <label class="block text-sm text-text-secondary mb-2">Themes (optional)</label>
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      v-for="track in regTrackOptions"
-                      :key="track.id"
-                      type="button"
-                      @click="toggleRegTrack(track.id)"
-                      class="px-2.5 py-1 text-xs border transition-colors"
-                      :class="regTeamTracks.includes(track.id) ? 'bg-btn-bg text-btn-text border-btn-bg' : 'border-border text-text-secondary hover:border-border-hover'"
-                    >
-                      {{ track.label }}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <label class="block text-sm text-text-secondary mb-1">GitHub Repo (optional)</label>
-                  <input v-model="regTeamGithubRepo" type="text" placeholder="https://github.com/..." :class="inputClass" />
-                </div>
-                <div>
-                  <label class="block text-sm text-text-secondary mb-1">Model (optional)</label>
-                  <select v-model="regTeamModel" :class="[inputClass, 'appearance-none']">
-                    <option value="">Select a model</option>
-                    <option v-for="m in modelChoices" :key="m" :value="m">{{ m }}</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-sm text-text-secondary mb-1">Project Idea (optional)</label>
-                  <input v-model="regTeamProjectIdea" type="text" placeholder="One sentence about your idea" :class="inputClass" />
-                </div>
-                <div>
-                  <label class="block text-sm text-text-secondary mb-1">Max Team Size</label>
-                  <select v-model="regTeamMaxSize" :class="[inputClass, 'appearance-none']">
-                    <option :value="1">1 person (solo)</option>
-                    <option :value="2">2 people</option>
-                    <option :value="3">3 people</option>
-                    <option :value="4">4 people</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="flex items-center gap-3 cursor-pointer">
-                    <div class="relative">
-                      <input type="checkbox" v-model="regTeamLocked" class="sr-only peer" />
-                      <div class="w-9 h-5 bg-border rounded-full peer-checked:bg-accent-blue transition-colors"></div>
-                      <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-bg-card rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
-                    </div>
-                    <span class="text-sm text-text-secondary">Lock team (no join requests)</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="registerNeedsConfirm" class="p-4 bg-green-900/30 border border-green-500/30 text-green-300 text-sm text-center">
-              A confirmation email has been sent to <strong>{{ confirmedEmail }}</strong>. Please check your inbox and click the link to activate your account.
-            </div>
-            <template v-else>
-              <p v-if="!regLookingForTeam && !regWantCreateTeam" class="text-xs text-amber-400 text-center -mt-2">
-                Please choose at least one: <strong>Looking for a team</strong> or <strong>Create a team now</strong>.
-              </p>
-              <button type="submit" :disabled="authLoading || (regWantCreateTeam && !regTeamName.trim()) || (!regLookingForTeam && !regWantCreateTeam)" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold tracking-widest uppercase hover:bg-btn-hover transition-colors disabled:opacity-50">
-                {{ authLoading ? 'Registering...' : regWantCreateTeam ? 'Register & Create Team' : 'Register' }}
-              </button>
-              <p class="text-center text-xs text-text-secondary">
-                Already have an account?
-                <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">Login</button>
-              </p>
-            </template>
+            <p v-if="!registrationOpen" class="text-sm text-text-secondary text-center">{{ registrationStatus }}</p>
+            <p v-else class="text-sm text-text-secondary">本活动面向暨南大学计算机极客协会 QQ 群成员。请记住密码，本站暂不提供邮件找回。</p>
+            <button type="submit" :disabled="authLoading || !registrationOpen" class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold disabled:opacity-50">
+              {{ authLoading ? '正在注册…' : '注册报名' }}
+            </button>
+            <p class="text-center text-xs text-text-secondary">
+              已有账号？
+              <button type="button" @click="authModalTab = 'login'; authError = ''" class="text-accent hover:underline">登录</button>
+            </p>
           </form>
         </div>
       </div>
@@ -802,7 +569,7 @@ async function saveProfile() {
                 <span v-else-if="user.confirmedAttendance === 'no'" class="text-red-400 font-bold">No</span>
                 <span v-else class="text-amber-400">Not yet</span>
               </div>
-              <div v-if="user.lookingForTeam && !user.teamId" class="text-xs text-emerald-400 mt-1">Looking for a team</div>
+              <div v-if="user.lookingForTeam && !user.teamId" class="text-xs text-emerald-400 mt-1">{{ locale === 'zh' ? '我正在寻找队伍' : 'Looking for a team' }}</div>
             </div>
             <!-- API Credits (checked-in users with team only) -->
             <div v-if="user && user.checkedIn && user.teamId" class="pt-3 border-t border-border-subtle">
@@ -835,15 +602,15 @@ async function saveProfile() {
           <form v-if="profileEditing" @submit.prevent="saveProfile" class="space-y-4">
           <div v-if="authError" class="mb-4 p-3 bg-badge-danger-bg border border-accent-red/30 text-badge-danger-text text-sm">{{ authError }}</div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Name</label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '姓名' : 'Name' }}</label>
               <input v-model="profileName" type="text" required :class="inputClass" />
             </div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">GitHub Username</label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? 'GitHub 用户名' : 'GitHub Username' }}</label>
               <input v-model="profileGithubId" type="text" :class="inputClass" />
             </div>
             <div>
-              <label class="block text-sm text-text-secondary mb-1">Role</label>
+              <label class="block text-sm text-text-secondary mb-1">{{ locale === 'zh' ? '分工' : 'Role' }}</label>
               <select v-model="profileRole" :class="[inputClass, 'appearance-none']">
                 <option value="">Select role</option>
                 <option v-for="r in roleOptions" :key="r" :value="r">{{ r }}</option>
@@ -937,10 +704,10 @@ async function saveProfile() {
                 <div class="w-9 h-5 bg-border rounded-full peer-checked:bg-emerald-500 transition-colors"></div>
                 <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-bg-card rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
               </div>
-              <span class="text-sm text-text-secondary">Looking for a team</span>
+              <span class="text-sm text-text-secondary">{{ locale === 'zh' ? '我正在寻找队伍' : 'Looking for a team' }}</span>
             </label>
             <div class="pt-2">
-              <p class="text-xs text-text-muted uppercase tracking-wider mb-2">Attendance ([EVENT_DATES], [VENUE])</p>
+              <p class="text-xs text-text-muted uppercase tracking-wider mb-2">{{ locale === 'zh' ? '出席意向' : 'Attendance' }}</p>
               <div class="flex gap-2">
                 <button type="button" @click="profileRSVP = 'yes'"
                   class="flex-1 py-2 text-xs font-bold uppercase tracking-widest border transition-colors"
@@ -978,7 +745,7 @@ async function saveProfile() {
 
                 <!-- 成员列表 -->
                 <div class="mb-6">
-                  <p class="text-xs text-text-muted uppercase tracking-wider mb-3 font-semibold">Members ({{ myTeam.members.length }}/{{ myTeam.maxSize }})</p>
+                  <p class="text-xs text-text-muted uppercase tracking-wider mb-3 font-semibold">Members ({{ myTeam.memberCount }})</p>
                   <div class="space-y-2">
                     <div v-for="m in myTeam.members" :key="m.id" class="flex items-center gap-3 p-2 bg-bg-elevated">
                       <img :src="m.avatar || `https://avatars.githubusercontent.com/${m.githubId}`" class="w-8 h-8 rounded-full object-cover" />
@@ -1014,7 +781,7 @@ async function saveProfile() {
             <!-- 成员/Pending 视图 -->
             <template v-else>
               <div class="p-6">
-                <h3 class="text-lg font-bold text-text-primary mb-6">My Team</h3>
+                <h3 class="text-lg font-bold text-text-primary mb-6">{{ locale === 'zh' ? '我的队伍' : 'My Team' }}</h3>
 
                 <!-- 已加入的团队 -->
                 <div v-if="user?.teamId && myTeam" class="mb-6">
