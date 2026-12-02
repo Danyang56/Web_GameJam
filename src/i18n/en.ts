@@ -8,6 +8,7 @@ export default {
     teams: 'Teams',
     faq: 'FAQ',
     rules: 'Event Rules',
+    projects: 'Game Showcase',
     applyNow: 'Register and Find a Team',
   },
   hero: {

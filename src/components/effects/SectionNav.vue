@@ -1,67 +1,75 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useI18n } from '../../composables/useI18n'
-import { useRoute } from 'vue-router'
 
 const { t } = useI18n()
-const route = useRoute()
-
 const sections = computed(() => [
-  { id: 'about', label: t('nav.about') },
   { id: 'teams', label: t('nav.teams') },
+  { id: 'about', label: t('nav.about') },
   { id: 'schedule', label: t('nav.schedule') },
   { id: 'faq', label: t('nav.faq') },
 ])
 
 const activeId = ref('')
-let observer: IntersectionObserver | null = null
+const nav = ref<HTMLElement>()
+const scrollOffset = 84
+let targets: HTMLElement[] = []
+let observer: ResizeObserver | undefined
+let frame: number | undefined
 
-function setupObserver() {
-  if (observer) observer.disconnect()
-  observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter(e => e.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
-      if (visible.length > 0) {
-        activeId.value = visible[0].target.id
-      }
-    },
-    { rootMargin: '-30% 0px -50% 0px', threshold: [0, 0.1, 0.5, 1] }
-  )
-  for (const s of sections.value) {
-    const el = document.getElementById(s.id)
-    if (el) observer.observe(el)
-  }
+function updateActiveSection() {
+  if (frame !== undefined) return
+  frame = requestAnimationFrame(() => {
+    frame = undefined
+    // Read all sections against the same line below the fixed header.
+    const readingLine = scrollOffset + 1
+    activeId.value = targets.find(target => {
+      const { top, bottom } = target.getBoundingClientRect()
+      return top <= readingLine && readingLine < bottom
+    })?.id ?? ''
+  })
 }
 
-function scrollTo(id: string) {
-  const el = document.getElementById(id)
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+function scrollToSection(id: string) {
+  const target = targets.find(section => section.id === id)
+  if (!target) return
+  window.scrollTo({
+    top: window.scrollY + target.getBoundingClientRect().top - scrollOffset,
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  })
 }
 
 onMounted(() => {
-  // wait a tick for sections to mount
-  setTimeout(setupObserver, 500)
+  const main = nav.value?.closest('main')
+  if (!main) return
+  targets = Array.from(main.querySelectorAll<HTMLElement>('section[id]'))
+    .filter(target => sections.value.some(section => section.id === target.id))
+  observer = new ResizeObserver(updateActiveSection)
+  observer.observe(main)
+  for (const target of targets) observer.observe(target)
+  window.addEventListener('scroll', updateActiveSection, { passive: true })
+  window.addEventListener('resize', updateActiveSection)
+  updateActiveSection()
 })
 onUnmounted(() => {
-  if (observer) observer.disconnect()
+  observer?.disconnect()
+  window.removeEventListener('scroll', updateActiveSection)
+  window.removeEventListener('resize', updateActiveSection)
+  if (frame !== undefined) cancelAnimationFrame(frame)
 })
-
-// Only show on home page
-const visible = computed(() => route.path === '/')
 </script>
 
 <template>
-  <nav v-if="visible" class="section-nav" aria-label="Section navigation">
+  <nav ref="nav" class="section-nav" aria-label="Section navigation">
     <a
       v-for="s in sections"
       :key="s.id"
       :href="'#' + s.id"
-      @click.prevent="scrollTo(s.id)"
+      @click.prevent="scrollToSection(s.id)"
       class="section-nav__item"
       :class="{ 'section-nav__item--active': activeId === s.id }"
       :aria-label="s.label"
+      :aria-current="activeId === s.id ? 'location' : undefined"
     >
       <span class="section-nav__dot"></span>
       <span class="section-nav__tooltip">{{ s.label }}</span>

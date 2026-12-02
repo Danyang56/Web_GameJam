@@ -307,6 +307,11 @@ async function saveProfile() {
         >
           {{ t('nav.rules') }}
         </router-link>
+        <router-link to="/projects"
+          class="text-[11px] xl:text-xs text-text-primary/80 hover:text-accent transition-colors whitespace-nowrap"
+          active-class="text-accent">
+          {{ t('nav.projects') }}
+        </router-link>
 
         <!-- Theme toggle -->
         <button
@@ -406,6 +411,11 @@ async function saveProfile() {
           active-class="text-accent"
         >
           {{ t('nav.rules') }}
+        </router-link>
+        <router-link to="/projects" @click="mobileOpen = false"
+          class="block py-3 text-text-tertiary hover:text-accent transition-colors"
+          active-class="text-accent">
+          {{ t('nav.projects') }}
         </router-link>
 
         <!-- Mobile user area -->

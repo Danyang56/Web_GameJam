@@ -7,6 +7,7 @@ import AboutSection from '../components/sections/AboutSection.vue'
 import TeamsSection from '../components/sections/TeamsSection.vue'
 import FaqSection from '../components/sections/FaqSection.vue'
 import CtaSection from '../components/sections/CtaSection.vue'
+import SectionNav from '../components/effects/SectionNav.vue'
 
 useScrollReveal()
 useCardGlow()
@@ -42,5 +43,6 @@ const schedule = [
     </section>
     <FaqSection />
     <CtaSection />
+    <SectionNav />
   </main>
 </template>

@@ -13,6 +13,8 @@ const router = createRouter({
     { path: '/rules', component: RulesPage },
     { path: '/profile/:id', component: ProfilePage },
     { path: '/admin', component: AdminPage },
+    { path: '/projects', component: () => import('./pages/ProjectsPage.vue') },
+    { path: '/submit', component: () => import('./pages/SubmitPage.vue') },
   ],
   scrollBehavior(to, _from, savedPosition) {
     if (savedPosition) return savedPosition

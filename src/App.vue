@@ -6,7 +6,6 @@ import AppHeader from './components/layout/AppHeader.vue'
 import AppFooter from './components/layout/AppFooter.vue'
 import InteractiveEffects from './components/effects/InteractiveEffects.vue'
 import AnnouncementBanner from './components/effects/AnnouncementBanner.vue'
-import SectionNav from './components/effects/SectionNav.vue'
 import { onMounted, onUnmounted } from 'vue'
 import { refreshGameJamWindow } from './composables/useGameJam'
 
@@ -28,5 +27,4 @@ onUnmounted(() => window.clearInterval(scheduleTimer))
   <router-view />
   <AppFooter />
   <InteractiveEffects />
-  <SectionNav />
 </template>

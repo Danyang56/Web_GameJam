@@ -8,6 +8,7 @@ export default {
     teams: '队伍',
     faq: '常见问题',
     rules: '活动规则',
+    projects: '作品展区',
     applyNow: '报名与组队',
   },
   hero: {
