@@ -5,7 +5,7 @@ import ProjectImage from '../components/showcase/ProjectImage.vue'
 import { useAuth } from '../composables/useAuth'
 import { useI18n } from '../composables/useI18n'
 import { isShowcaseDemo, supabase } from '../lib/supabase'
-import { castVote, loadShowcase, showcaseUrl, type Showcase, type ShowcaseProject } from '../lib/showcase'
+import { castVote, loadShowcase, loadWorkSubmissionsEnabled, showcaseUrl, type Showcase, type ShowcaseProject } from '../lib/showcase'
 
 const copy = {
   zh: {
@@ -48,6 +48,7 @@ const { locale } = useI18n()
 const { user, promptAuth } = useAuth()
 const labels = computed(() => copy[locale.value])
 const showcase = ref<Showcase>()
+const submissionsEnabled = ref(false)
 const loadFailed = ref(false)
 const selectedImage = ref(0)
 const pending = ref<string>()
@@ -103,9 +104,13 @@ async function refresh() {
   const currentRequest = ++request
   let nextRefresh = 30000
   try {
-    const data = await loadShowcase()
+    const [data, canSubmit] = await Promise.all([
+      loadShowcase(),
+      isShowcaseDemo ? false : loadWorkSubmissionsEnabled().catch(() => false),
+    ])
     if (!mounted || currentRequest !== request) return
     showcase.value = data
+    submissionsEnabled.value = canSubmit
     loadFailed.value = false
     const voteBoundary = data.phase === 'open' ? data.closes_at : data.phase === 'scheduled' ? data.opens_at : null
     const nextBoundary = (!data.gallery_open && data.gallery_opens_at) || voteBoundary
@@ -114,7 +119,10 @@ async function refresh() {
       nextRefresh = Math.min(nextRefresh, Math.max(250, untilBoundary + 100))
     }
   } catch {
-    if (currentRequest === request) loadFailed.value = true
+    if (currentRequest === request) {
+      loadFailed.value = true
+      submissionsEnabled.value = false
+    }
   } finally {
     if (mounted && currentRequest === request) timer = setTimeout(refresh, nextRefresh)
   }
@@ -170,7 +178,7 @@ onUnmounted(() => {
           <h1 class="heading-serif">{{ labels.title }}</h1>
           <p>{{ labels.intro }}</p>
         </div>
-        <RouterLink v-if="!isShowcaseDemo" to="/submit" class="submit-work">{{ labels.submit }} <span aria-hidden="true">↗</span></RouterLink>
+        <RouterLink v-if="submissionsEnabled" to="/submit" class="submit-work">{{ labels.submit }} <span aria-hidden="true">↗</span></RouterLink>
       </header>
 
       <div v-if="showcase" class="voting-status" :data-phase="showcase.phase">

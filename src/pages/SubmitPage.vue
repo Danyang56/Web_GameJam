@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import ProjectImage from '../components/showcase/ProjectImage.vue'
 import { useAuth } from '../composables/useAuth'
 import { useTeams } from '../composables/useTeams'
-import { httpUrl, loadMyWork } from '../lib/showcase'
+import { httpUrl, loadMyWork, loadWorkSubmissionsEnabled } from '../lib/showcase'
 import { supabase } from '../lib/supabase'
 
 const { user, isLoggedIn, promptAuth } = useAuth()
@@ -26,6 +26,8 @@ const maxImageSize = 5 * 1024 * 1024
 const imageBucket = supabase.storage.from('game-jam-work-images')
 const loading = ref(false)
 const submitting = ref(false)
+const submissionsEnabled = ref<boolean | null>(null)
+const statusLoadFailed = ref(false)
 const deleting = ref(false)
 const confirmingDelete = ref(false)
 const workId = ref<string>()
@@ -38,7 +40,18 @@ const isLeader = computed(() => !!user.value && myTeam.value?.leaderId === user.
 const loadFailed = ref(false)
 const busy = computed(() => loading.value || loadFailed.value || submitting.value || deleting.value)
 
-watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onCleanup) => {
+async function checkSubmissionStatus() {
+  statusLoadFailed.value = false
+  try {
+    submissionsEnabled.value = await loadWorkSubmissionsEnabled()
+  } catch {
+    statusLoadFailed.value = true
+  }
+}
+
+onMounted(checkSubmissionStatus)
+
+watch(() => submissionsEnabled.value && isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onCleanup) => {
   clearWork()
   success.value = error.value = ''
   loadFailed.value = false
@@ -128,7 +141,7 @@ async function uploadImage(teamId: string, image: WorkImage) {
 
 async function submit() {
   const team = myTeam.value
-  if (!team || !isLeader.value || busy.value || confirmingDelete.value) return
+  if (!submissionsEnabled.value || !team || !isLeader.value || busy.value || confirmingDelete.value) return
   error.value = success.value = ''
   const workTitle = title.value.trim()
   const downloadUrl = httpUrl(download.value.trim())
@@ -219,9 +232,16 @@ const fileInputClass = inputClass + ' file:mr-3 file:cursor-pointer file:border-
       </router-link>
 
       <h1 class="text-3xl font-bold text-text-primary mb-2">{{ workId ? '管理作品' : '提交作品' }}</h1>
-      <p class="text-sm text-text-secondary mb-8">{{ workId ? '队长可以修改或删除本队作品。' : '队长可提交游戏信息。展区开放后，公开作品将显示在展区。' }}</p>
+      <p v-if="submissionsEnabled" class="text-sm text-text-secondary mb-8">{{ workId ? '队长可以修改或删除本队作品。' : '队长可提交游戏信息。展区开放后，公开作品将显示在展区。' }}</p>
 
-      <template v-if="!isLoggedIn && !teamsLoading">
+      <template v-if="statusLoadFailed">
+        <p role="alert" class="mt-4 text-sm text-red-400">暂时无法确认作品提交状态。</p>
+        <button type="button" class="mt-3 text-sm text-text-secondary underline" @click="checkSubmissionStatus">重试</button>
+      </template>
+      <p v-else-if="submissionsEnabled === null" role="status" class="mt-4 text-sm text-text-secondary">正在读取作品提交状态…</p>
+      <p v-else-if="!submissionsEnabled" class="mt-4 text-sm text-text-secondary">作品提交暂未开放。</p>
+
+      <template v-else-if="!isLoggedIn && !teamsLoading">
         <div class="p-6 bg-bg-secondary border border-border text-center">
           <p class="text-text-secondary mb-4">请登录后提交作品。</p>
           <button type="button" class="px-4 py-2 bg-btn-bg text-btn-text" @click="promptAuth('login')">登录</button>

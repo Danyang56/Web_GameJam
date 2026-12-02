@@ -26,7 +26,9 @@ ON CONFLICT DO NOTHING;
 - **导出 → CSV**可下载含报名信息、队长联系方式和北京时间的报名名单。导出文件包含个人联系方式，供组织者使用。
 - **活动公告**可发布、撤下公告，用于通知参赛者。
 
-报名与组队的开放区间由 `public.game_jam_schedule` 控制，目前是北京时间 2026 年 12 月 1 日 00:00 至 12 月 13 日 20:00。主题公布、开发夜和作品展示按首页日程执行。作品提交、画廊和投票入口当前未开放。
+报名与组队的开放区间由 `public.game_jam_schedule` 控制，目前是北京时间 2026 年 12 月 1 日 00:00 至 12 月 13 日 20:00。主题公布、开发夜和作品展示按首页日程执行。
+
+作品展区的设置在 Supabase 的 `game_jam_showcase.settings`。将 `work_submissions_enabled` 设为 `false` 可暂停提交和图片上传，将 `test_voting_closes_at` 设为 `NULL` 可结束测试投票。活动的作品展示和正式投票分别由 `gallery_opens_at` 及 `opens_at`、`closes_at` 控制。
 
 ## Prerequisites
 

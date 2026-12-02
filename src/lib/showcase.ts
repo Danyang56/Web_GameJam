@@ -60,6 +60,12 @@ export async function loadShowcase() {
   return data as Showcase
 }
 
+export async function loadWorkSubmissionsEnabled() {
+  const { data, error } = await supabase.rpc('get_game_jam_work_submissions_enabled')
+  if (error) throw error
+  return data === true
+}
+
 export async function loadMyWork(teamId: string) {
   const { data, error } = await supabase.rpc('get_my_game_jam_work', { p_team_id: teamId })
   if (error) throw error

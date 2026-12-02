@@ -238,6 +238,16 @@ test('captains can edit displayed works after submissions close and withdraw the
     assert.notEqual(replacement, project)
     await assert.rejects(withdraw(captain, project), { detail: 'work_changed' })
     assert.equal(await save('编辑新作品', replacement), replacement)
+    await db.exec(await readFile(new URL('../supabase/migrations/20261202_work_visibility.sql', import.meta.url), 'utf8'))
+    const submissionsEnabled = () => asGuest<boolean>(db, 'select public.get_game_jam_work_submissions_enabled() as value')
+    assert.equal(await submissionsEnabled(), true)
+    await db.exec('update game_jam_showcase.settings set work_submissions_enabled = false')
+    assert.equal(await submissionsEnabled(), false)
+    await assert.rejects(save('暂停时修改', replacement), { detail: 'submissions_closed' })
+    assert.equal(await canUpload(), false)
+    assert.ok((await getShowcase(db)).projects.some(work => work.id === replacement))
+    await db.exec('update game_jam_showcase.settings set work_submissions_enabled = true')
+    assert.equal(await canUpload(), true)
   } finally {
     await db.close()
   }
