@@ -151,3 +151,65 @@ test('work image uploads are restricted to the captain, team folder and submissi
     await db.close()
   }
 })
+
+test('captains can edit displayed works after submissions close and withdraw them without deleting ballots', async () => {
+  const db = await openDemoDatabase()
+  try {
+    await db.exec(await readFile(new URL('../supabase/migrations/20261202_work_management.sql', import.meta.url), 'utf8'))
+    const captain = randomUUID()
+    const team = randomUUID()
+    const other = randomUUID()
+    const image = `${team}/${randomUUID()}.png`
+    await db.query('insert into public.teams values ($1, $2, $3)', [team, '测试队', captain])
+    await db.exec('update game_jam_showcase.settings set gallery_opens_at = null, opens_at = null, closes_at = null')
+
+    function asMember<T>(user: string, statement: string, args: unknown[]) {
+      return db.transaction(async tx => {
+        await tx.exec('set local role authenticated')
+        await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user])
+        const { rows } = await tx.query<{ value: T }>(statement, args)
+        return rows[0].value
+      })
+    }
+    const save = (title: string, project: string | null) =>
+      asMember<string>(captain, 'select public.save_game_jam_work($1, $2, $3, $4, $5, $6, $7, $8) as value',
+        [team, title, '介绍', '作者', 'https://example.org/download', null, ['https://example.org/work.png'], project])
+    const withdraw = (user: string, project: string) =>
+      asMember(user, 'select public.withdraw_game_jam_work($1, $2) as value', [team, project])
+    const canUpload = () =>
+      asMember<boolean>(captain, 'select public.can_upload_game_jam_work_image($1) as value', [image])
+
+    const project = await save('初稿', null)
+    await assert.rejects(save('旧提交表单', null), { detail: 'work_changed' })
+    await assert.rejects(withdraw(other, project), { code: '42501' })
+    await assert.rejects(withdraw(captain, randomUUID()), { detail: 'work_changed' })
+    await assert.rejects(asGuest(db, 'select public.withdraw_game_jam_work($1, $2) as value', [team, project]), { code: '42501' })
+    await db.exec("update game_jam_showcase.settings set submissions_close_at = now() - interval '3 hours'")
+    await assert.rejects(save('展区开放前', project), { detail: 'submissions_closed' })
+    assert.equal(await canUpload(), false)
+    await db.exec("update game_jam_showcase.settings set gallery_opens_at = now() - interval '2 hours', opens_at = now() - interval '1 hour', closes_at = now() + interval '1 hour'")
+    assert.equal(await save('修改后的作品', project), project)
+    assert.equal(await canUpload(), true)
+    assert.ok((await getShowcase(db)).projects.some(work => work.id === project))
+    assert.equal(await asGuest(db, "select public.cast_game_jam_vote($1, 'player', $2) as value", [project, randomUUID()]), 'recorded')
+
+    await withdraw(captain, project)
+    assert.equal(await asMember(captain, 'select public.get_my_game_jam_work($1) as value', [team]), null)
+    assert.equal(await canUpload(), false)
+    assert.ok(!(await getShowcase(db)).projects.some(work => work.id === project))
+    assert.equal(await asGuest(db, "select public.cast_game_jam_vote($1, 'player', $2) as value", [project, randomUUID()]), 'unavailable')
+    const ballots = await db.query<{ count: number }>('select count(*)::int as count from game_jam_showcase.votes where project_id = $1', [project])
+    assert.equal(ballots.rows[0].count, 1)
+    await assert.rejects(save('其他页面的旧编辑', project), { detail: 'work_changed' })
+    await assert.rejects(save('截止后重新提交', null), { detail: 'submissions_closed' })
+
+    await db.exec('update game_jam_showcase.settings set submissions_close_at = null')
+    const replacement = await asMember<string>(captain, 'select public.save_game_jam_work($1, $2, $3, $4, $5, $6, $7) as value',
+      [team, '上一版客户端的提交', '介绍', '作者', 'https://example.org/download', null, ['https://example.org/work.png']])
+    assert.notEqual(replacement, project)
+    await assert.rejects(withdraw(captain, project), { detail: 'work_changed' })
+    assert.equal(await save('编辑新作品', replacement), replacement)
+  } finally {
+    await db.close()
+  }
+})

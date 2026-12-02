@@ -53,6 +53,12 @@ export async function loadShowcase() {
   return data as Showcase
 }
 
+export async function loadMyWork(teamId: string) {
+  const { data, error } = await supabase.rpc('get_my_game_jam_work', { p_team_id: teamId })
+  if (error) throw error
+  return data as ShowcaseProject | null
+}
+
 export async function castVote(projectId: string, kind: VoteKind, ballotId: string) {
   const { data, error } = await supabase.rpc('cast_game_jam_vote', {
     p_project_id: projectId, p_kind: kind, p_ballot_id: ballotId,

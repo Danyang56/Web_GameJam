@@ -3,7 +3,7 @@ import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import ProjectImage from '../components/showcase/ProjectImage.vue'
 import { useAuth } from '../composables/useAuth'
 import { useTeams } from '../composables/useTeams'
-import { httpUrl, type ShowcaseProject } from '../lib/showcase'
+import { httpUrl, loadMyWork } from '../lib/showcase'
 import { supabase } from '../lib/supabase'
 
 const { user, isLoggedIn, promptAuth } = useAuth()
@@ -26,16 +26,20 @@ const maxImageSize = 5 * 1024 * 1024
 const imageBucket = supabase.storage.from('game-jam-work-images')
 const loading = ref(false)
 const submitting = ref(false)
+const deleting = ref(false)
+const confirmingDelete = ref(false)
+const workId = ref<string>()
+const savedTitle = ref('')
 const success = ref('')
 const error = ref('')
 
 const myTeam = computed(() => teams.value.find(team => team.id === user.value?.teamId))
 const isLeader = computed(() => !!user.value && myTeam.value?.leaderId === user.value.id)
 const loadFailed = ref(false)
+const busy = computed(() => loading.value || loadFailed.value || submitting.value || deleting.value)
 
 watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onCleanup) => {
-  title.value = authors.value = description.value = download.value = ''
-  clearImages()
+  clearWork()
   success.value = error.value = ''
   loadFailed.value = false
   loading.value = !!teamId
@@ -43,12 +47,11 @@ watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onC
   let current = true
   onCleanup(() => { current = false })
   try {
-    const { data, error: dbError } = await supabase.rpc('get_my_game_jam_work', { p_team_id: teamId })
+    const work = await loadMyWork(teamId)
     if (!current) return
-    if (dbError) throw dbError
-    const work = data as ShowcaseProject | null
     if (work) {
-      title.value = work.title
+      workId.value = work.id
+      savedTitle.value = title.value = work.title
       authors.value = work.authors
       description.value = work.description
       download.value = work.download_url
@@ -71,6 +74,13 @@ function clearImages() {
   screenshots.value.forEach(releasePreview)
   cover.value = undefined
   screenshots.value = []
+}
+
+function clearWork() {
+  title.value = authors.value = description.value = download.value = savedTitle.value = ''
+  workId.value = undefined
+  confirmingDelete.value = false
+  clearImages()
 }
 
 onBeforeUnmount(clearImages)
@@ -118,10 +128,11 @@ async function uploadImage(teamId: string, image: WorkImage) {
 
 async function submit() {
   const team = myTeam.value
-  if (!team || !isLeader.value || loading.value || loadFailed.value || submitting.value) return
+  if (!team || !isLeader.value || busy.value || confirmingDelete.value) return
   error.value = success.value = ''
+  const workTitle = title.value.trim()
   const downloadUrl = httpUrl(download.value.trim())
-  if (!title.value.trim() || !authors.value.trim() || !description.value.trim() || !downloadUrl ||
+  if (!workTitle || !authors.value.trim() || !description.value.trim() || !downloadUrl ||
       screenshots.value.length === 0) {
     error.value = '请填写游戏名称、作者、介绍和有效的下载链接，并上传至少一张截图。封面选填。'
     return
@@ -139,24 +150,59 @@ async function submit() {
     }
     if (!isLeader.value || myTeam.value?.id !== team.id) return
     uploading = false
-    const { error: dbError } = await supabase.rpc('save_game_jam_work', {
+    const { data, error: dbError } = await supabase.rpc('save_game_jam_work', {
       p_team_id: team.id,
-      p_title: title.value.trim(),
+      p_project_id: workId.value ?? null,
+      p_title: workTitle,
       p_description: description.value.trim(),
       p_authors: authors.value.trim(),
       p_download_url: downloadUrl,
       p_cover_url: coverUrl,
       p_screenshots: images,
     })
+    if (!isLeader.value || myTeam.value?.id !== team.id) return
     if (dbError) {
-      error.value = dbError.details === 'submissions_closed' ? '作品提交已截止。' : '保存失败，请稍后重试。'
+      error.value = workError(dbError.details, '保存失败，请稍后重试。')
       return
     }
-    success.value = '作品已保存。'
+    success.value = workId.value ? '修改已保存。' : '作品已提交。'
+    workId.value = data as string
+    savedTitle.value = workTitle
   } catch {
     error.value = uploading ? '图片上传失败，请检查网络连接并重试。' : '保存失败，请稍后重试。'
   } finally {
     submitting.value = false
+  }
+}
+
+function workError(detail: string, fallback: string) {
+  if (detail === 'work_changed') return '作品已在其他页面更新或删除，请刷新后重试。'
+  if (detail === 'submissions_closed') return '当前时段无法保存这份作品。提交截止后，可在展区开放期间修改已展示的作品。'
+  return fallback
+}
+
+async function removeWork() {
+  const team = myTeam.value
+  const projectId = workId.value
+  if (!team || !projectId || !isLeader.value || busy.value || !confirmingDelete.value) return
+  error.value = success.value = ''
+  deleting.value = true
+  try {
+    const { error: dbError } = await supabase.rpc('withdraw_game_jam_work', {
+      p_team_id: team.id,
+      p_project_id: projectId,
+    })
+    if (!isLeader.value || myTeam.value?.id !== team.id) return
+    if (dbError) {
+      error.value = workError(dbError.details, '删除失败，请稍后重试。')
+      return
+    }
+    clearWork()
+    success.value = '作品已删除。'
+  } catch {
+    error.value = '删除失败，请稍后重试。'
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -172,8 +218,8 @@ const fileInputClass = inputClass + ' file:mr-3 file:cursor-pointer file:border-
         返回首页
       </router-link>
 
-      <h1 class="text-3xl font-bold text-text-primary mb-2">提交作品</h1>
-      <p class="text-sm text-text-secondary mb-8">队长可提交游戏信息。展区开放后，公开作品将显示在展区。</p>
+      <h1 class="text-3xl font-bold text-text-primary mb-2">{{ workId ? '管理作品' : '提交作品' }}</h1>
+      <p class="text-sm text-text-secondary mb-8">{{ workId ? '队长可以修改或删除本队作品。' : '队长可提交游戏信息。展区开放后，公开作品将显示在展区。' }}</p>
 
       <template v-if="!isLoggedIn && !teamsLoading">
         <div class="p-6 bg-bg-secondary border border-border text-center">
@@ -207,7 +253,7 @@ const fileInputClass = inputClass + ' file:mr-3 file:cursor-pointer file:border-
             <p class="text-lg font-bold text-text-primary">{{ myTeam.name }}</p>
             <RouterLink to="/projects" class="text-sm text-text-secondary underline">查看展区</RouterLink>
           </div>
-          <fieldset :disabled="loading || loadFailed || submitting" class="space-y-4 disabled:opacity-60">
+          <fieldset :disabled="busy || confirmingDelete" class="space-y-4 disabled:opacity-60">
             <label class="block text-sm text-text-primary">
               游戏名称
               <input v-model="title" required maxlength="80" :class="inputClass" />
@@ -255,10 +301,25 @@ const fileInputClass = inputClass + ' file:mr-3 file:cursor-pointer file:border-
           <p v-if="loadFailed" role="alert" class="text-sm text-red-400">无法读取已提交的作品，请刷新后重试。</p>
           <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
           <p v-if="success" role="status" class="text-sm text-emerald-400">{{ success }}</p>
-          <button :disabled="loading || loadFailed || submitting"
+          <button type="submit" :disabled="busy || confirmingDelete"
             class="w-full py-3 bg-btn-bg text-btn-text text-sm font-semibold hover:bg-btn-hover disabled:opacity-50 transition-colors">
-            {{ submitting ? '保存中…' : '保存作品' }}
+            {{ submitting ? '保存中…' : workId ? '保存修改' : '提交作品' }}
           </button>
+          <template v-if="workId">
+            <button v-if="!confirmingDelete" type="button" :disabled="busy"
+              class="py-2 text-sm text-red-400 underline disabled:opacity-50"
+              @click="confirmingDelete = true">删除作品</button>
+            <div v-else role="group" aria-labelledby="confirm-work-removal"
+              class="space-y-3 border border-border p-4">
+              <p id="confirm-work-removal" class="text-sm text-text-primary break-words">确认删除「{{ savedTitle }}」并从展区移除？</p>
+              <div class="flex flex-wrap gap-3">
+                <button type="button" :disabled="deleting" class="px-3 py-2 text-sm border border-border"
+                  @click="confirmingDelete = false">取消</button>
+                <button type="button" :disabled="deleting" class="px-3 py-2 text-sm text-red-400 border border-border"
+                  @click="removeWork">{{ deleting ? '删除中…' : '确认删除' }}</button>
+              </div>
+            </div>
+          </template>
         </form>
       </template>
     </div>
