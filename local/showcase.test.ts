@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { openDemoDatabase } from './showcase-db.ts'
 
@@ -109,6 +110,43 @@ test('only the team leader can submit and read their entry before the gallery op
     await db.exec("update game_jam_showcase.settings set submissions_close_at = now() - interval '2 minutes', gallery_opens_at = now() - interval '1 minute'")
     await assert.rejects(save(leader, '截止后编辑'), { code: '22023', detail: 'submissions_closed' })
     assert.equal((await getShowcase(db)).projects.find(project => project.id === id)?.authors, '王五、赵六')
+  } finally {
+    await db.close()
+  }
+})
+
+test('work image uploads are restricted to the captain, team folder and submission window', async () => {
+  const db = await openDemoDatabase()
+  try {
+    await db.exec(`
+      create schema storage;
+      create table storage.buckets (id text, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects (bucket_id text, name text);
+      alter table storage.objects enable row level security;
+      grant usage on schema storage to anon, authenticated;
+      grant insert on storage.objects to anon, authenticated;
+    `)
+    await db.exec(await readFile(new URL('../supabase/migrations/20261202_work_images.sql', import.meta.url), 'utf8'))
+    const captain = randomUUID()
+    const team = randomUUID()
+    const image = `${team}/${randomUUID()}.png`
+    await db.query('insert into public.teams values ($1, $2, $3)', [team, '测试队', captain])
+
+    function upload(user: string | null, name = image, bucket = 'game-jam-work-images') {
+      return db.transaction(async tx => {
+        await tx.exec(user ? 'set local role authenticated' : 'set local role anon')
+        if (user) await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user])
+        await tx.query('insert into storage.objects values ($1, $2)', [bucket, name])
+      })
+    }
+    await upload(captain)
+    await assert.rejects(upload(null), { code: '42501' })
+    await assert.rejects(upload(randomUUID()), { code: '42501' })
+    await assert.rejects(upload(captain, `${randomUUID()}/${randomUUID()}.png`), { code: '42501' })
+    await assert.rejects(upload(captain, `${team}/${randomUUID()}.svg`), { code: '42501' })
+    await assert.rejects(upload(captain, image, 'other-bucket'), { code: '42501' })
+    await db.exec("update game_jam_showcase.settings set opens_at = null, closes_at = null, gallery_opens_at = null, submissions_close_at = now() - interval '1 second'")
+    await assert.rejects(upload(captain), { code: '42501' })
   } finally {
     await db.close()
   }

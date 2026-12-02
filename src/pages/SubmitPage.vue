@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
+import ProjectImage from '../components/showcase/ProjectImage.vue'
 import { useAuth } from '../composables/useAuth'
 import { useTeams } from '../composables/useTeams'
 import { httpUrl, type ShowcaseProject } from '../lib/showcase'
@@ -11,8 +12,18 @@ const title = ref('')
 const authors = ref('')
 const description = ref('')
 const download = ref('')
-const cover = ref('')
-const screenshots = ref('')
+type WorkImage = { url?: string; file?: File; preview?: string }
+
+const cover = ref<WorkImage>()
+const screenshots = ref<WorkImage[]>([])
+const imageTypes = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+])
+const imageAccept = [...imageTypes.keys()].join(',')
+const maxImageSize = 5 * 1024 * 1024
+const imageBucket = supabase.storage.from('game-jam-work-images')
 const loading = ref(false)
 const submitting = ref(false)
 const success = ref('')
@@ -23,7 +34,8 @@ const isLeader = computed(() => !!user.value && myTeam.value?.leaderId === user.
 const loadFailed = ref(false)
 
 watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onCleanup) => {
-  title.value = authors.value = description.value = download.value = cover.value = screenshots.value = ''
+  title.value = authors.value = description.value = download.value = ''
+  clearImages()
   success.value = error.value = ''
   loadFailed.value = false
   loading.value = !!teamId
@@ -40,8 +52,8 @@ watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onC
       authors.value = work.authors
       description.value = work.description
       download.value = work.download_url
-      cover.value = work.cover_url ?? ''
-      screenshots.value = work.screenshots.join('\n')
+      cover.value = work.cover_url ? { url: work.cover_url } : undefined
+      screenshots.value = work.screenshots.map(url => ({ url }))
     }
   } catch {
     if (current) loadFailed.value = true
@@ -50,29 +62,90 @@ watch(() => isLeader.value ? myTeam.value?.id : undefined, async (teamId, _, onC
   }
 }, { immediate: true })
 
+function releasePreview(image?: WorkImage) {
+  if (image?.preview) URL.revokeObjectURL(image.preview)
+}
+
+function clearImages() {
+  releasePreview(cover.value)
+  screenshots.value.forEach(releasePreview)
+  cover.value = undefined
+  screenshots.value = []
+}
+
+onBeforeUnmount(clearImages)
+
+function selectImages(event: Event, isCover: boolean) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length) return
+  error.value = success.value = ''
+  const invalidFile = files.find(file => !imageTypes.has(file.type) || file.size === 0 || file.size > maxImageSize)
+  if (invalidFile) {
+    error.value = `无法选择「${invalidFile.name}」，请选择不超过 5 MB 的 JPG、PNG 或 WebP 图片。`
+    return
+  }
+  const images = files.map(file => ({ file, preview: URL.createObjectURL(file) }))
+  if (isCover) {
+    releasePreview(cover.value)
+    cover.value = images[0]
+  } else {
+    screenshots.value.push(...images)
+  }
+}
+
+function removeImage(index?: number) {
+  if (index === undefined) {
+    releasePreview(cover.value)
+    cover.value = undefined
+  } else {
+    releasePreview(screenshots.value[index])
+    screenshots.value.splice(index, 1)
+  }
+  error.value = success.value = ''
+}
+
+async function uploadImage(teamId: string, image: WorkImage) {
+  if (image.url) return image.url
+  const file = image.file!
+  const path = `${teamId}/${crypto.randomUUID()}.${imageTypes.get(file.type)}`
+  const { error: uploadError } = await imageBucket.upload(path, file)
+  if (uploadError) throw uploadError
+  image.url = imageBucket.getPublicUrl(path).data.publicUrl
+  return image.url
+}
+
 async function submit() {
   const team = myTeam.value
   if (!team || !isLeader.value || loading.value || loadFailed.value || submitting.value) return
   error.value = success.value = ''
   const downloadUrl = httpUrl(download.value.trim())
-  const coverInput = cover.value.trim()
-  const coverUrl = httpUrl(coverInput)
-  const images = screenshots.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean).map(httpUrl)
   if (!title.value.trim() || !authors.value.trim() || !description.value.trim() || !downloadUrl ||
-      (coverInput && !coverUrl) || images.length === 0 || images.some(value => !value)) {
-    error.value = '请填写游戏名称、作者、介绍、有效的下载链接，以及至少一个截图链接。封面链接可选。'
+      screenshots.value.length === 0) {
+    error.value = '请填写游戏名称、作者、介绍和有效的下载链接，并上传至少一张截图。封面选填。'
     return
   }
 
   submitting.value = true
+  const selectedCover = cover.value
+  const selectedScreenshots = [...screenshots.value]
+  let uploading = true
   try {
+    const coverUrl = selectedCover ? await uploadImage(team.id, selectedCover) : null
+    const images: string[] = []
+    for (const image of selectedScreenshots) {
+      images.push(await uploadImage(team.id, image))
+    }
+    if (!isLeader.value || myTeam.value?.id !== team.id) return
+    uploading = false
     const { error: dbError } = await supabase.rpc('save_game_jam_work', {
       p_team_id: team.id,
       p_title: title.value.trim(),
       p_description: description.value.trim(),
       p_authors: authors.value.trim(),
       p_download_url: downloadUrl,
-      p_cover_url: coverUrl ?? null,
+      p_cover_url: coverUrl,
       p_screenshots: images,
     })
     if (dbError) {
@@ -81,13 +154,14 @@ async function submit() {
     }
     success.value = '作品已保存。'
   } catch {
-    error.value = '保存失败，请稍后重试。'
+    error.value = uploading ? '图片上传失败，请检查网络连接并重试。' : '保存失败，请稍后重试。'
   } finally {
     submitting.value = false
   }
 }
 
 const inputClass = 'mt-2 w-full px-4 py-2.5 bg-input-bg border border-input-border text-text-primary placeholder-text-muted text-sm focus:border-accent focus:outline-none'
+const fileInputClass = inputClass + ' file:mr-3 file:cursor-pointer file:border-0 file:bg-btn-bg file:px-3 file:py-1 file:text-btn-text'
 </script>
 
 <template>
@@ -150,14 +224,32 @@ const inputClass = 'mt-2 w-full px-4 py-2.5 bg-input-bg border border-input-bord
               下载链接
               <input v-model="download" required type="url" placeholder="https://…" :class="inputClass" />
             </label>
-            <label class="block text-sm text-text-primary">
-              封面链接 <span class="text-text-secondary">（选填）</span>
-              <input v-model="cover" type="url" placeholder="留空时使用第一张截图" :class="inputClass" />
-            </label>
-            <label class="block text-sm text-text-primary">
-              截图链接
-              <textarea v-model="screenshots" required rows="3" placeholder="每行一个图片链接" :class="inputClass" />
-            </label>
+            <div>
+              <label for="work-cover" class="block text-sm text-text-primary">封面图片 <span class="text-text-secondary">（选填）</span></label>
+              <input id="work-cover" type="file" :accept="imageAccept" :class="fileInputClass"
+                aria-describedby="work-cover-help work-image-help" @change="selectImages($event, true)" />
+              <p id="work-cover-help" class="mt-2 text-xs text-text-secondary">未上传封面时，展区会使用第一张截图。</p>
+              <div v-if="cover" class="mt-3 w-fit max-w-full">
+                <div class="h-24 w-40 overflow-hidden border border-border">
+                  <ProjectImage :src="cover.preview ?? cover.url" alt="封面预览" />
+                </div>
+                <button type="button" class="mt-1 text-xs text-text-secondary underline" @click="removeImage()">移除封面</button>
+              </div>
+            </div>
+            <div>
+              <label for="work-screenshots" class="block text-sm text-text-primary">截图</label>
+              <input id="work-screenshots" type="file" multiple :accept="imageAccept" :class="fileInputClass"
+                aria-describedby="work-image-help" @change="selectImages($event, false)" />
+              <p id="work-image-help" class="mt-2 text-xs text-text-secondary">至少上传一张截图。封面和截图支持 JPG、PNG、WebP，单张不超过 5 MB。</p>
+              <ul v-if="screenshots.length" class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <li v-for="(image, index) in screenshots" :key="index" class="min-w-0">
+                  <div class="aspect-video overflow-hidden border border-border">
+                    <ProjectImage :src="image.preview ?? image.url" :alt="`截图 ${index + 1} 预览`" />
+                  </div>
+                  <button type="button" class="mt-1 text-xs text-text-secondary underline" @click="removeImage(index)">移除截图 {{ index + 1 }}</button>
+                </li>
+              </ul>
+            </div>
           </fieldset>
           <p v-if="loading" role="status" class="text-sm text-text-secondary">正在读取已提交的作品…</p>
           <p v-if="loadFailed" role="alert" class="text-sm text-red-400">无法读取已提交的作品，请刷新后重试。</p>
